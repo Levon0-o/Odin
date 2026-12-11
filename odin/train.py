@@ -124,6 +124,12 @@ def main():
     dataset_info["sha256"] = hashlib.sha256(Path(args.data).read_bytes()).hexdigest()
     dataset_info["tokenizer_sha256"] = tokenizer_fingerprint
 
+    provenance_path = Path(args.data).with_suffix(Path(args.data).suffix + ".manifest.json")
+    if provenance_path.is_file():
+        provenance_bytes = provenance_path.read_bytes()
+        dataset_info["provenance_manifest"] = json.loads(provenance_bytes.decode("utf-8"))
+        dataset_info["provenance_manifest_sha256"] = hashlib.sha256(provenance_bytes).hexdigest()
+
     batch_size = int(training_config["batch_size"])
     learning_rate = float(training_config["learning_rate"])
     weight_decay = float(training_config["weight_decay"])
@@ -172,6 +178,8 @@ def main():
             parser.error("Training dataset changed since the checkpoint was created.")
         if old_dataset.get("tokenizer_sha256") != tokenizer_fingerprint:
             parser.error("Tokenizer changed since the checkpoint was created.")
+        if old_dataset.get("provenance_manifest_sha256") != dataset_info.get("provenance_manifest_sha256"):
+            parser.error("Dataset provenance manifest changed since the checkpoint was created.")
         if checkpoint_training.get("settings") != train_settings:
             parser.error("Training settings differ from the checkpoint.")
         if int(checkpoint_training.get("seed", seed)) != seed:

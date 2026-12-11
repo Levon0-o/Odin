@@ -8,6 +8,7 @@ import torch
 from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
+from odin.corpus import build_corpus
 from odin.data import get_batch, split_token_data
 from odin.metrics import append_metric
 from odin.native_backend import matmul as native_matmul
@@ -58,6 +59,59 @@ class DataTests(unittest.TestCase):
     def test_rejects_too_small_dataset(self):
         with self.assertRaises(ValueError):
             split_token_data(torch.arange(10), context_length=5)
+
+
+class CorpusTests(unittest.TestCase):
+    def test_build_corpus_deduplicates_and_writes_provenance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sources = root / "raw"
+            sources.mkdir()
+            (sources / "one.txt").write_text("Alpha\r\n\r\nBeta", encoding="utf-8")
+            (sources / "two.txt").write_text("Alpha\n\nBeta", encoding="utf-8")
+            manifest = root / "sources.json"
+            manifest.write_text(json.dumps({
+                "sources": [
+                    {"path": "one.txt", "title": "One", "source": "local source 1", "license": "CC0-1.0", "use_allowed": True},
+                    {"path": "two.txt", "title": "Two", "source": "local source 2", "license": "CC0-1.0", "use_allowed": True}
+                ]
+            }), encoding="utf-8")
+            output = root / "corpus.txt"
+            metadata = build_corpus(sources, manifest, output)
+            self.assertEqual(metadata["document_count"], 1)
+            self.assertEqual(metadata["duplicate_count"], 1)
+            self.assertEqual(output.read_text(encoding="utf-8"), "Alpha\n\nBeta\n")
+            self.assertTrue(output.with_suffix(".txt.manifest.json").is_file())
+
+    def test_build_corpus_requires_explicit_permitted_use(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sources = root / "raw"
+            sources.mkdir()
+            (sources / "one.txt").write_text("example", encoding="utf-8")
+            manifest = root / "sources.json"
+            manifest.write_text(json.dumps({
+                "sources": [
+                    {"path": "one.txt", "title": "One", "source": "local", "license": "unknown", "use_allowed": False}
+                ]
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                build_corpus(sources, manifest, root / "corpus.txt")
+
+    def test_build_corpus_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sources = root / "raw"
+            sources.mkdir()
+            (root / "outside.txt").write_text("outside", encoding="utf-8")
+            manifest = root / "sources.json"
+            manifest.write_text(json.dumps({
+                "sources": [
+                    {"path": "../outside.txt", "title": "Outside", "source": "local", "license": "CC0-1.0", "use_allowed": True}
+                ]
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                build_corpus(sources, manifest, root / "corpus.txt")
 
 
 class ModelTests(unittest.TestCase):

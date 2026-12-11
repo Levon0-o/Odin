@@ -28,6 +28,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
 - Runtime personality loader and a prototype interactive chat CLI.
+- A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, and text generation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
@@ -62,6 +63,19 @@ $env:ODIN_NATIVE_LIBRARY = (Resolve-Path .\build\native\Release\odin_native.dll)
 
 See `native/README.md` for Linux instructions and operation details. The current native backend is a correctness-first CPU reference, not a GPU accelerator and not yet integrated into autograd or Transformer training.
 
+### Prepare a training corpus
+
+1. Put plain-text source files in `data/raw/`.
+2. Copy `data/sources.example.json` to `data/sources.json`.
+3. For each file, record its relative path, title, source, exact licence, and set `use_allowed` to `true` only after checking that the licence and terms permit your intended training use.
+4. Build the corpus:
+
+```powershell
+python -m odin.corpus --root data/raw --manifest data/sources.json --output data/corpus.txt
+```
+
+ODIN normalizes Unicode and line endings, skips duplicate documents, writes `data/corpus.txt`, and creates a sidecar provenance manifest. It does not independently verify licences or grant permission. The raw source folder and generated corpus are excluded from Git by `.gitignore`.
+
 ### Run tests
 
 ```powershell
@@ -71,7 +85,7 @@ python -m unittest discover -s tests -v
 ### Train ODIN's tokenizer from scratch
 
 ```powershell
-python -m odin.tokenizer_train --input data/train.txt --vocab-size 320
+python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320
 ```
 
 This writes `artifacts/tokenizer.json`. BPE training only sees the training prefix; the held-out tail is excluded from tokenizer fitting. If this file is absent, ODIN uses the built-in byte tokenizer.
@@ -79,26 +93,21 @@ This writes `artifacts/tokenizer.json`. BPE training only sees the training pref
 ### Train ODIN from random initialization
 
 ```powershell
-python -m odin.train --steps 300
+python -m odin.train --data data/corpus.txt --steps 300
 ```
 
 ### Resume training
 
 ```powershell
-python -m odin.train --steps 600 --resume
+python -m odin.train --data data/corpus.txt --steps 600 --resume
 ```
 
-Resume requires the same model configuration, tokenizer, training dataset contents, batch size, learning rate, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps.
+Resume requires the same model configuration, tokenizer, training dataset contents and provenance manifest, batch size, learning rate, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps.
 
-### Generate text
+### Generate text and chat
 
 ```powershell
 python -m odin.generate --prompt "ODIN" --tokens 120
-```
-
-### Interactive chat
-
-```powershell
 python -m odin.chat
 ```
 
@@ -112,6 +121,7 @@ By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are ap
 odin/
   core/model.py       Transformer, attention, feed-forward blocks
   checkpoint.py       atomic save and safe checkpoint loading
+  corpus.py            licensed-source corpus builder and provenance sidecar
   data.py             dataset splitting and next-token batches
   metrics.py           JSON Lines experiment logging
   tokenizer.py        byte tokenizer, custom byte-BPE trainer, serialization
@@ -137,11 +147,11 @@ tests/
 ## Next milestones
 
 1. Establish passing tests and meaningful baselines on a properly licensed text corpus.
-2. Improve data ingestion, manifests, provenance checks, and scalable preprocessing.
+2. Extend the data pipeline to large corpora and deterministic streaming/sharded batches.
 3. Profile native kernels, add optimized operations, and investigate a CUDA implementation.
 4. Integrate custom kernels through validated custom-autograd functions where worthwhile.
 5. Pretrain on an adequate corpus, then instruction-tune; expand memory and controlled tool use only after the language model foundation is reliable.
 
 ## Training data
 
-Only use datasets whose provenance and license permit the intended use. Keep dataset manifests and preprocessing scripts in version control; do not commit large datasets or private material.
+Only use datasets whose provenance and licence permit the intended use. Keep dataset manifests and preprocessing scripts in version control; do not commit large datasets or private material.
