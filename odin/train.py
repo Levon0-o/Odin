@@ -53,7 +53,7 @@ def _restore_rng_state(state):
 
 def _checkpoint_payload(
     model, optimizer, cfg, step, seed, device, dataset_info,
-    train_settings, metrics, parameter_count, run_id, tokenizer_data
+    train_settings, metrics, parameter_count, run_id, tokenizer_data, scaler
 ):
     return {
         "model": model.state_dict(),
@@ -64,6 +64,7 @@ def _checkpoint_payload(
             "step": step,
             "optimizer": "AdamW",
             "optimizer_state": optimizer.state_dict(),
+            "scaler_state": scaler.state_dict() if scaler is not None else None,
             "dataset": dataset_info,
             "settings": train_settings,
             "metrics": metrics,
@@ -155,12 +156,15 @@ def main():
     if save_interval < 1:
         parser.error("--save-interval must be at least 1")
 
+    mixed_precision = bool(training_config.get("mixed_precision", False)) and device == "cuda"
+
     train_settings = {
         "batch_size": batch_size,
         "learning_rate": learning_rate,
         "weight_decay": weight_decay,
         "grad_clip": grad_clip,
         "grad_accum_steps": grad_accum_steps,
+        "mixed_precision": mixed_precision,
         "lr_schedule": "linear_warmup_cosine",
         "warmup_steps": warmup_steps,
         "lr_decay_steps": lr_decay_steps,
@@ -178,6 +182,7 @@ def main():
         f"LR schedule: linear warmup {warmup_steps} steps, cosine decay "
         f"to {min_learning_rate:.2e} by step {lr_decay_steps}"
     )
+    print(f"Mixed precision: {'CUDA FP16' if mixed_precision else 'disabled'}")
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(
@@ -190,6 +195,7 @@ def main():
     optimizer = build_adamw_optimizer(
         model, learning_rate=learning_rate, weight_decay=weight_decay
     )
+    scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
     start_step = 0
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     last_metrics = {}
@@ -214,6 +220,11 @@ def main():
             parser.error("Seed differs from the checkpoint.")
         model.load_state_dict(checkpoint["model"])
         optimizer.load_state_dict(checkpoint_training["optimizer_state"])
+        if scaler is not None:
+            scaler_state = checkpoint_training.get("scaler_state")
+            if not scaler_state:
+                parser.error("Checkpoint lacks CUDA GradScaler state; start a fresh run.")
+            scaler.load_state_dict(scaler_state)
         start_step = int(checkpoint_training["step"])
         run_id = checkpoint_training.get("run_id", run_id)
         last_metrics = checkpoint_training.get("metrics", {})
@@ -244,12 +255,23 @@ def main():
         accumulated_loss = torch.zeros((), device=device)
         for _ in range(grad_accum_steps):
             x, y = get_batch(train_data, batch_size, cfg.context_length, device)
-            _, microbatch_loss = model(x, y)
-            (microbatch_loss / grad_accum_steps).backward()
+            if scaler is not None:
+                with torch.autocast(device_type="cuda", dtype=torch.float16):
+                    _, microbatch_loss = model(x, y)
+                scaler.scale(microbatch_loss / grad_accum_steps).backward()
+            else:
+                _, microbatch_loss = model(x, y)
+                (microbatch_loss / grad_accum_steps).backward()
             accumulated_loss += microbatch_loss.detach() / grad_accum_steps
 
+        if scaler is not None:
+            scaler.unscale_(optimizer)
         gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
-        optimizer.step()
+        if scaler is not None:
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            optimizer.step()
 
         should_evaluate = step == start_step + 1 or step % eval_interval == 0 or step == target_steps
         if should_evaluate:
@@ -279,6 +301,7 @@ def main():
                 "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
+                "mixed_precision": mixed_precision,
                 "session_tokens_seen": session_tokens_seen,
                 "total_tokens_seen": total_tokens_seen,
                 "tokens_per_second": tokens_per_second,
@@ -297,7 +320,7 @@ def main():
         if step % save_interval == 0 or step == target_steps:
             payload = _checkpoint_payload(
                 model, optimizer, cfg, step, seed, device, dataset_info,
-                train_settings, last_metrics, parameter_count, run_id, tokenizer_data
+                train_settings, last_metrics, parameter_count, run_id, tokenizer_data, scaler
             )
             save_checkpoint(args.checkpoint, payload)
             print(f"Checkpoint saved at step {step}: {args.checkpoint}")

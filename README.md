@@ -21,11 +21,12 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
 - Random parameter initialization with shared token embedding/output projection weights.
 - Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
+- Optional CUDA FP16 mixed precision with gradient scaling; CPU runs automatically use full precision.
 - Chronological train/validation split.
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
 - Resumable training through `--resume`.
-- JSON Lines experiment metrics, including learning rate, gradient norm, token throughput, tokens seen and peak CUDA memory.
+- JSON Lines experiment metrics, including learning rate, gradient norm, token throughput, tokens seen, mixed-precision mode and peak CUDA memory.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
 - Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
@@ -40,6 +41,7 @@ The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipel
 
 The training configuration supports:
 - `grad_accum_steps`: micro-batches per optimizer update; effective batch size is `batch_size × grad_accum_steps`.
+- `mixed_precision`: enable CUDA FP16 autocast and gradient scaling when a CUDA device is selected; CPU training remains full precision.
 - `warmup_steps`: linear increase from zero to the base learning rate.
 - `lr_decay_steps`: fixed step at which cosine decay reaches its minimum.
 - `min_learning_rate`: lower bound after cosine decay.
