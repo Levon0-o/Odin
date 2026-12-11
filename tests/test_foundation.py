@@ -95,6 +95,7 @@ class CorpusTests(unittest.TestCase):
             metadata = build_corpus(sources, manifest, output)
             self.assertEqual(metadata["document_count"], 1)
             self.assertEqual(metadata["duplicate_count"], 1)
+            self.assertEqual(metadata["duplicates"][0]["license"], "CC0-1.0")
             self.assertEqual(output.read_text(encoding="utf-8"), "Alpha\n\nBeta\n")
             self.assertTrue(output.with_suffix(".txt.manifest.json").is_file())
 

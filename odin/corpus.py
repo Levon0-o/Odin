@@ -24,6 +24,8 @@ def _write_text_atomic(path, content):
 def build_corpus(source_root, source_manifest, output_path):
     """Build a deduplicated text corpus from explicitly declared permitted sources."""
     root = Path(source_root).resolve()
+    manifest_label = str(source_manifest)
+    output_label = str(output_path)
     manifest_path = Path(source_manifest).resolve()
     destination = Path(output_path).resolve()
 
@@ -69,6 +71,10 @@ def build_corpus(source_root, source_manifest, output_path):
         if digest in seen_hashes:
             duplicates.append({
                 "path": entry["path"],
+                "title": entry["title"].strip(),
+                "source": entry["source"].strip(),
+                "license": entry["license"].strip(),
+                "use_allowed": True,
                 "duplicate_of": seen_hashes[digest],
                 "sha256": digest,
             })
@@ -98,9 +104,9 @@ def build_corpus(source_root, source_manifest, output_path):
     metadata = {
         "format_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source_manifest": str(manifest_path),
+        "source_manifest": manifest_label,
         "source_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
-        "output_path": str(destination),
+        "output_path": output_label,
         "output_sha256": hashlib.sha256(corpus_bytes).hexdigest(),
         "output_bytes": len(corpus_bytes),
         "document_count": len(documents),
