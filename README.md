@@ -21,8 +21,10 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Next-token training objective with AdamW.
 - Chronological train/validation split.
 - Periodic train and validation loss measurement.
-- Checkpoints containing model configuration, training metadata, dataset sizes, and final metrics.
-- Unit tests for tokenization, data batching, model shapes, gradients, and causal masking.
+- Atomic checkpoints with optimizer state, random-number-generator state, configuration, and dataset fingerprint.
+- Resumable training through `--resume`.
+- JSON Lines experiment metrics.
+- Unit tests for tokenization, data batching, model shapes, gradients, causal masking, checkpoint persistence, and metrics logging.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant.
 
@@ -55,7 +57,15 @@ python -m unittest discover -s tests -v
 python -m odin.train --steps 300
 ```
 
-Choose a device explicitly if needed:
+### Resume training
+
+```powershell
+python -m odin.train --steps 600 --resume
+```
+
+Resume requires the same model configuration, training dataset contents, batch size, learning rate, weight decay, gradient clipping, validation split, and checkpoint path used by the saved run. The target `--steps` value is the total desired step count, not the number of additional steps.
+
+### Select a device
 
 ```powershell
 python -m odin.train --steps 300 --device cpu
@@ -68,16 +78,18 @@ python -m odin.train --steps 300 --device cuda
 python -m odin.generate --prompt "ODIN" --tokens 120
 ```
 
-The generated text from the smoke-test corpus will not be meaningful. The goal is to verify the complete training/checkpoint/generation path.
+By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. Generated text from the smoke-test corpus will not be meaningful. The goal is to verify the complete training/checkpoint/generation path.
 
 ## Architecture
 
 ```text
 odin/
   core/model.py       Transformer, attention, feed-forward blocks
+  checkpoint.py       atomic save and safe checkpoint loading
   data.py             dataset splitting and next-token batches
+  metrics.py           JSON Lines experiment logging
   tokenizer.py        reversible byte tokenizer
-  train.py            training, evaluation, checkpoint metadata
+  train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint loading and autoregressive generation
 config/
   model.json
@@ -92,11 +104,10 @@ tests/
 ## Next milestones
 
 1. Establish passing tests and reproducible baseline metrics.
-2. Add robust checkpoint resume and experiment logging.
-3. Build a tokenizer suitable for larger corpora.
-4. Add dataset manifests, licensing/provenance checks, and scalable data pipelines.
-5. Implement a small C++ tensor backend and compare it numerically with PyTorch.
-6. Add instruction tuning, memory, and controlled tool use only after the language model foundation is reliable.
+2. Build a tokenizer suitable for larger corpora.
+3. Add dataset manifests, licensing/provenance checks, and scalable data pipelines.
+4. Implement a small C++ tensor backend and compare it numerically with PyTorch.
+5. Add instruction tuning, memory, and controlled tool use only after the language model foundation is reliable.
 
 ## Training data
 
