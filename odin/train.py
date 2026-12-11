@@ -15,6 +15,7 @@ from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
 from odin.hashes import sha256_file
 from odin.metrics import append_metric
+from odin.schedule import cosine_learning_rate
 from odin.tokenizer import load_tokenizer
 
 
@@ -135,6 +136,18 @@ def main():
     learning_rate = float(training_config["learning_rate"])
     weight_decay = float(training_config["weight_decay"])
     grad_clip = float(training_config.get("grad_clip", 1.0))
+    grad_accum_steps = int(training_config.get("grad_accum_steps", 1))
+    warmup_steps = int(training_config.get("warmup_steps", 0))
+    lr_decay_steps = int(training_config.get("lr_decay_steps", training_config["max_steps"]))
+    min_learning_rate = float(
+        training_config.get("min_learning_rate", learning_rate * 0.1)
+    )
+    if grad_accum_steps < 1:
+        parser.error("grad_accum_steps must be at least 1")
+    if lr_decay_steps < 1 or warmup_steps < 0 or warmup_steps >= lr_decay_steps:
+        parser.error("LR schedule requires 0 <= warmup_steps < lr_decay_steps")
+    if not 0.0 <= min_learning_rate <= learning_rate:
+        parser.error("min_learning_rate must be between zero and learning_rate")
     eval_interval = max(1, int(training_config.get("eval_interval", 50)))
     eval_iters = max(1, int(training_config.get("eval_iters", 5)))
     save_interval = args.save_interval or eval_interval
@@ -146,11 +159,24 @@ def main():
         "learning_rate": learning_rate,
         "weight_decay": weight_decay,
         "grad_clip": grad_clip,
+        "grad_accum_steps": grad_accum_steps,
+        "lr_schedule": "linear_warmup_cosine",
+        "warmup_steps": warmup_steps,
+        "lr_decay_steps": lr_decay_steps,
+        "min_learning_rate": min_learning_rate,
         "validation_fraction": float(training_config.get("validation_fraction", 0.1)),
     }
 
     print(f"ODIN device: {device}")
     print(f"Tokenizer: {type(tokenizer).__name__} ({tokenizer.vocab_size} tokens)")
+    print(
+        f"Effective batch: {batch_size * grad_accum_steps} "
+        f"({batch_size} x {grad_accum_steps} accumulation steps)"
+    )
+    print(
+        f"LR schedule: linear warmup {warmup_steps} steps, cosine decay "
+        f"to {min_learning_rate:.2e} by step {lr_decay_steps}"
+    )
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(
@@ -201,11 +227,25 @@ def main():
     started_at = time.perf_counter()
     for step in range(start_step + 1, target_steps + 1):
         model.train()
-        x, y = get_batch(train_data, batch_size, cfg.context_length, device)
-        _, loss = model(x, y)
+        current_learning_rate = cosine_learning_rate(
+            step,
+            learning_rate,
+            min_learning_rate,
+            warmup_steps,
+            lr_decay_steps,
+        )
+        for parameter_group in optimizer.param_groups:
+            parameter_group["lr"] = current_learning_rate
+
         optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        accumulated_loss = 0.0
+        for _ in range(grad_accum_steps):
+            x, y = get_batch(train_data, batch_size, cfg.context_length, device)
+            _, microbatch_loss = model(x, y)
+            (microbatch_loss / grad_accum_steps).backward()
+            accumulated_loss += microbatch_loss.detach().item() / grad_accum_steps
+
+        gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
         should_evaluate = step == start_step + 1 or step % eval_interval == 0 or step == target_steps
@@ -219,11 +259,14 @@ def main():
                 "step": step,
                 "train_loss": last_metrics["train"],
                 "validation_loss": last_metrics["validation"],
-                "learning_rate": learning_rate,
+                "microbatch_train_loss": accumulated_loss,
+                "learning_rate": current_learning_rate,
+                "gradient_norm": float(gradient_norm.detach().cpu()),
                 "elapsed_seconds": round(elapsed, 3),
             })
             print(
                 f"step {step:>5}/{target_steps} | "
+                f"lr {current_learning_rate:.2e} | "
                 f"train {last_metrics['train']:.4f} | "
                 f"validation {last_metrics['validation']:.4f}"
             )

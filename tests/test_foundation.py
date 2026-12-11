@@ -13,10 +13,51 @@ from odin.data import get_batch, load_and_split_data, load_token_data, split_tok
 from odin.evaluate import evaluate_tokens
 from odin.memory import ConversationStore
 from odin.metrics import append_metric
+from odin.schedule import cosine_learning_rate
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
 from odin.personality import build_chat_prompt, extract_generated_tokens, load_personality
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
+
+
+class LearningRateScheduleTests(unittest.TestCase):
+    def test_linear_warmup_then_cosine_decay(self):
+        base = 1.0
+        minimum = 0.1
+        self.assertAlmostEqual(
+            cosine_learning_rate(5, base, minimum, 10, 30),
+            0.5,
+        )
+        self.assertAlmostEqual(
+            cosine_learning_rate(10, base, minimum, 10, 30),
+            base,
+        )
+        self.assertAlmostEqual(
+            cosine_learning_rate(20, base, minimum, 10, 30),
+            (base + minimum) / 2,
+        )
+        self.assertAlmostEqual(
+            cosine_learning_rate(30, base, minimum, 10, 30),
+            minimum,
+        )
+        self.assertAlmostEqual(
+            cosine_learning_rate(300, base, minimum, 10, 30),
+            minimum,
+        )
+
+    def test_schedule_without_warmup_starts_at_base_rate(self):
+        self.assertAlmostEqual(
+            cosine_learning_rate(0, 0.01, 0.001, 0, 100),
+            0.01,
+        )
+
+    def test_schedule_rejects_invalid_parameters(self):
+        with self.assertRaises(ValueError):
+            cosine_learning_rate(1, 0.01, 0.001, 10, 10)
+        with self.assertRaises(ValueError):
+            cosine_learning_rate(1, 0.01, 0.02, 0, 10)
+        with self.assertRaises(ValueError):
+            cosine_learning_rate(-1, 0.01, 0.001, 0, 10)
 
 
 class MemoryTests(unittest.TestCase):

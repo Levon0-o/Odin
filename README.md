@@ -20,7 +20,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
 - Decoder-only Transformer with causal self-attention and incremental KV-cached generation.
 - Random parameter initialization.
-- Next-token training objective with AdamW.
+- Next-token training objective with AdamW, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
 - Chronological train/validation split.
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
@@ -35,6 +35,16 @@ An independently developed language-model project. ODIN starts with randomly ini
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
+
+### Training controls
+
+The training configuration supports:
+- `grad_accum_steps`: micro-batches per optimizer update; effective batch size is `batch_size × grad_accum_steps`.
+- `warmup_steps`: linear increase from zero to the base learning rate.
+- `lr_decay_steps`: fixed step at which cosine decay reaches its minimum.
+- `min_learning_rate`: lower bound after cosine decay.
+
+The scheduler is stateless and derived from the saved global step and validated settings, so resumed runs continue the same learning-rate curve.
 
 ## Requirements
 
@@ -105,7 +115,7 @@ python -m odin.train --data data/corpus.txt --steps 300
 python -m odin.train --data data/corpus.txt --steps 600 --resume
 ```
 
-Resume requires the same model configuration, tokenizer, training dataset contents and provenance manifest, batch size, learning rate, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps.
+Resume requires the same model configuration, tokenizer, training dataset contents and provenance manifest, batch size, gradient-accumulation settings, learning-rate schedule, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps. The LR decay horizon is fixed by `lr_decay_steps` in the training config, so extending a run does not silently change its schedule.
 
 ### Evaluate on a separate held-out text file
 
