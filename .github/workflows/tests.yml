@@ -37,6 +37,7 @@ jobs:
           python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
           python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
+          python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 for r in rows)"
           python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
           printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
           python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
