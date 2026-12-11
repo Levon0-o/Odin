@@ -1,13 +1,18 @@
 import argparse
+import hashlib
 import json
 import random
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import torch
 
+from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
+from odin.metrics import append_metric
 from odin.tokenizer import ByteTokenizer
 
 
@@ -28,23 +33,65 @@ def estimate_loss(model, train_data, val_data, cfg, batch_size, eval_iters, devi
     return results
 
 
+def _rng_state():
+    return {
+        "torch_cpu": torch.get_rng_state(),
+        "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+    }
+
+
+def _restore_rng_state(state):
+    torch.set_rng_state(state["torch_cpu"].cpu())
+    cuda_states = state.get("torch_cuda", [])
+    if cuda_states and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(cuda_states)
+
+
+def _checkpoint_payload(
+    model, optimizer, cfg, step, seed, device, dataset_info,
+    train_settings, metrics, parameter_count, run_id
+):
+    return {
+        "model": model.state_dict(),
+        "config": cfg.__dict__,
+        "training": {
+            "seed": seed,
+            "step": step,
+            "optimizer": "AdamW",
+            "optimizer_state": optimizer.state_dict(),
+            "dataset": dataset_info,
+            "settings": train_settings,
+            "metrics": metrics,
+            "parameter_count": parameter_count,
+            "device": device,
+            "torch_version": str(torch.__version__),
+            "run_id": run_id,
+            "rng_state": _rng_state(),
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train ODIN from random initialization.")
-    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--steps", type=int, default=None, help="Target total step, including resumed steps.")
     parser.add_argument("--data", default="data/train.txt")
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
+    parser.add_argument("--resume", action="store_true", help="Continue from --checkpoint.")
+    parser.add_argument("--metrics", default="runs/odin-0/metrics.jsonl")
+    parser.add_argument("--save-interval", type=int, default=None)
     args = parser.parse_args()
 
     cfg = load_model_config(args.model_config)
-    train_cfg = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
-    steps = args.steps if args.steps is not None else train_cfg["max_steps"]
-    if steps < 1:
+    training_config = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
+    target_steps = args.steps if args.steps is not None else int(training_config["max_steps"])
+    if target_steps < 1:
         parser.error("--steps must be at least 1")
 
-    seed = args.seed if args.seed is not None else train_cfg.get("seed", 42)
+    seed = args.seed if args.seed is not None else int(training_config.get("seed", 42))
     random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -63,8 +110,28 @@ def main():
         args.data,
         tokenizer,
         cfg.context_length,
-        train_cfg.get("validation_fraction", 0.1),
+        training_config.get("validation_fraction", 0.1),
     )
+    raw_data = Path(args.data).read_bytes()
+    dataset_info["sha256"] = hashlib.sha256(raw_data).hexdigest()
+
+    batch_size = int(training_config["batch_size"])
+    learning_rate = float(training_config["learning_rate"])
+    weight_decay = float(training_config["weight_decay"])
+    grad_clip = float(training_config.get("grad_clip", 1.0))
+    eval_interval = max(1, int(training_config.get("eval_interval", 50)))
+    eval_iters = max(1, int(training_config.get("eval_iters", 5)))
+    save_interval = args.save_interval or eval_interval
+    if save_interval < 1:
+        parser.error("--save-interval must be at least 1")
+
+    train_settings = {
+        "batch_size": batch_size,
+        "learning_rate": learning_rate,
+        "weight_decay": weight_decay,
+        "grad_clip": grad_clip,
+        "validation_fraction": float(training_config.get("validation_fraction", 0.1)),
+    }
 
     print(f"ODIN device: {device}")
     if device == "cuda":
@@ -77,18 +144,38 @@ def main():
     model = OdinModel(cfg).to(device)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     optimizer = torch.optim.AdamW(
-        model.parameters(),
-        lr=train_cfg["learning_rate"],
-        weight_decay=train_cfg["weight_decay"],
+        model.parameters(), lr=learning_rate, weight_decay=weight_decay
     )
+    start_step = 0
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    last_metrics = {}
 
-    eval_interval = max(1, int(train_cfg.get("eval_interval", 50)))
-    eval_iters = max(1, int(train_cfg.get("eval_iters", 5)))
-    batch_size = int(train_cfg["batch_size"])
-    grad_clip = float(train_cfg.get("grad_clip", 1.0))
-    metrics = {}
+    if args.resume:
+        checkpoint = load_checkpoint(args.checkpoint, device)
+        checkpoint_training = checkpoint.get("training")
+        if not checkpoint_training or "optimizer_state" not in checkpoint_training:
+            parser.error("Checkpoint lacks resumable optimizer metadata; start a fresh run.")
+        if checkpoint.get("config") != cfg.__dict__:
+            parser.error("Model configuration differs from the checkpoint.")
+        if checkpoint_training.get("dataset", {}).get("sha256") != dataset_info["sha256"]:
+            parser.error("Training dataset changed since the checkpoint was created.")
+        if checkpoint_training.get("settings") != train_settings:
+            parser.error("Training settings differ from the checkpoint.")
+        model.load_state_dict(checkpoint["model"])
+        optimizer.load_state_dict(checkpoint_training["optimizer_state"])
+        start_step = int(checkpoint_training["step"])
+        run_id = checkpoint_training.get("run_id", run_id)
+        last_metrics = checkpoint_training.get("metrics", {})
+        _restore_rng_state(checkpoint_training["rng_state"])
+        print(f"Resuming run {run_id} at step {start_step}")
 
-    for step in range(1, steps + 1):
+    if target_steps <= start_step:
+        parser.error(
+            f"Target steps ({target_steps}) must be greater than checkpoint step ({start_step})."
+        )
+
+    started_at = time.perf_counter()
+    for step in range(start_step + 1, target_steps + 1):
         model.train()
         x, y = get_batch(train_data, batch_size, cfg.context_length, device)
         _, loss = model(x, y)
@@ -97,39 +184,39 @@ def main():
         torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
-        if step == 1 or step % eval_interval == 0 or step == steps:
-            metrics = estimate_loss(
+        should_evaluate = step == start_step + 1 or step % eval_interval == 0 or step == target_steps
+        if should_evaluate:
+            last_metrics = estimate_loss(
                 model, train_data, val_data, cfg, batch_size, eval_iters, device
             )
+            elapsed = time.perf_counter() - started_at
+            record = {
+                "run_id": run_id,
+                "step": step,
+                "train_loss": last_metrics["train"],
+                "validation_loss": last_metrics["validation"],
+                "learning_rate": learning_rate,
+                "elapsed_seconds": round(elapsed, 3),
+            }
+            append_metric(args.metrics, record)
             print(
-                f"step {step:>5}/{steps} | "
-                f"train loss {metrics['train']:.4f} | "
-                f"validation loss {metrics['validation']:.4f}"
+                f"step {step:>5}/{target_steps} | "
+                f"train {last_metrics['train']:.4f} | "
+                f"validation {last_metrics['validation']:.4f}"
             )
 
-    checkpoint_dir = Path("checkpoints")
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_path = checkpoint_dir / "odin-0.pt"
-    checkpoint = {
-        "model": model.state_dict(),
-        "config": cfg.__dict__,
-        "training": {
-            "seed": seed,
-            "steps": steps,
-            "optimizer": "AdamW",
-            "optimizer_state": optimizer.state_dict(),
-            "dataset": dataset_info,
-            "metrics": metrics,
-            "parameter_count": parameter_count,
-            "device": device,
-            "torch_version": str(torch.__version__),
-        },
-    }
-    torch.save(checkpoint, checkpoint_path)
+        if step % save_interval == 0 or step == target_steps:
+            payload = _checkpoint_payload(
+                model, optimizer, cfg, step, seed, device, dataset_info,
+                train_settings, last_metrics, parameter_count, run_id
+            )
+            save_checkpoint(args.checkpoint, payload)
+            print(f"Checkpoint saved at step {step}: {args.checkpoint}")
+
     print(f"Parameters: {parameter_count:,}")
-    print(f"Final train loss: {metrics['train']:.4f}")
-    print(f"Final validation loss: {metrics['validation']:.4f}")
-    print(f"Saved checkpoint: {checkpoint_path}")
+    print(f"Final train loss: {last_metrics.get('train', float('nan')):.4f}")
+    print(f"Final validation loss: {last_metrics.get('validation', float('nan')):.4f}")
+    print(f"Experiment log: {args.metrics}")
 
 
 if __name__ == "__main__":
