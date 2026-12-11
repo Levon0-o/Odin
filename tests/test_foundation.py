@@ -10,6 +10,7 @@ from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.corpus import build_corpus
 from odin.data import get_batch, load_and_split_data, split_token_data
+from odin.evaluate import evaluate_tokens
 from odin.metrics import append_metric
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
@@ -170,6 +171,32 @@ class ModelTests(unittest.TestCase):
         tokens = torch.zeros((1, self.cfg.context_length + 1), dtype=torch.long)
         with self.assertRaises(ValueError):
             self.model(tokens)
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_evaluation_counts_each_next_token_once(self):
+        cfg = ModelConfig(
+            vocab_size=16,
+            context_length=4,
+            d_model=8,
+            n_heads=2,
+            n_layers=1,
+            dropout=0.0,
+        )
+        model = OdinModel(cfg)
+        tokens = torch.tensor([1, 2, 3, 4, 5, 6, 7, 8, 9])
+        result = evaluate_tokens(model, tokens, cfg.context_length, device="cpu")
+        self.assertEqual(result["tokens"], 9)
+        self.assertEqual(result["predictions"], 8)
+        self.assertTrue(torch.isfinite(torch.tensor(result["loss"])).item())
+        self.assertGreater(result["perplexity"], 0.0)
+        self.assertGreater(result["bits_per_token"], 0.0)
+
+    def test_evaluation_rejects_single_token(self):
+        cfg = ModelConfig(vocab_size=16, context_length=4, d_model=8, n_heads=2, n_layers=1)
+        model = OdinModel(cfg)
+        with self.assertRaises(ValueError):
+            evaluate_tokens(model, torch.tensor([1]), cfg.context_length)
 
 
 class PersistenceTests(unittest.TestCase):

@@ -20,12 +20,13 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Decoder-only Transformer with causal self-attention.
 - Random parameter initialization.
 - Next-token training objective with AdamW.
-- Chronological train/validation split, with raw-byte and token counts reported separately.
+- Chronological train/validation split.
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
 - Resumable training through `--resume`.
 - JSON Lines experiment metrics.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
+- Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
 - Runtime personality loader and a prototype interactive chat CLI.
 - A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
@@ -104,6 +105,14 @@ python -m odin.train --data data/corpus.txt --steps 600 --resume
 
 Resume requires the same model configuration, tokenizer, training dataset contents and provenance manifest, batch size, learning rate, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps.
 
+### Evaluate on a separate held-out text file
+
+```powershell
+python -m odin.evaluate --checkpoint checkpoints/odin-0.pt --data data/heldout.txt
+```
+
+The evaluator reports next-token cross-entropy, perplexity, and bits per token. The held-out text must not overlap with the training corpus; otherwise the score is not a valid generalization measurement.
+
 ### Generate text and chat
 
 ```powershell
@@ -123,6 +132,7 @@ odin/
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   data.py             dataset splitting and next-token batches
+  evaluate.py          independent held-out evaluation
   metrics.py           JSON Lines experiment logging
   tokenizer.py        byte tokenizer, custom byte-BPE trainer, serialization
   tokenizer_train.py  BPE tokenizer training command

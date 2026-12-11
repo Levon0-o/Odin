@@ -38,3 +38,5 @@ jobs:
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
           python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
           python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
+          printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
+          python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
