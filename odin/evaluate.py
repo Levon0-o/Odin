@@ -8,6 +8,7 @@ import torch
 from odin.checkpoint import load_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
+from odin.data import _encode_compact_tensor
 from odin.tokenizer import ByteTokenizer, tokenizer_from_dict
 
 
@@ -27,8 +28,8 @@ def evaluate_tokens(model, tokens, context_length, device="cpu"):
     # Context is reset between windows, making the metric deterministic and bounded.
     for start in range(0, len(tokens) - 1, context_length):
         end = min(start + context_length, len(tokens) - 1)
-        inputs = tokens[start:end].unsqueeze(0).to(device)
-        targets = tokens[start + 1:end + 1].unsqueeze(0).to(device)
+        inputs = tokens[start:end].unsqueeze(0).to(device=device, dtype=torch.long)
+        targets = tokens[start + 1:end + 1].unsqueeze(0).to(device=device, dtype=torch.long)
         _, loss = model(inputs, targets)
         count = targets.numel()
         total_loss += loss.item() * count
@@ -75,13 +76,9 @@ def main():
 
     raw = data_path.read_bytes()
     text = raw.decode("utf-8")
-    token_ids = tokenizer.encode(text)
-    tokens = torch.tensor(token_ids, dtype=torch.long)
-
-    if not token_ids:
-        parser.error("Held-out text is empty.")
-    if min(token_ids) < 0 or max(token_ids) >= cfg.vocab_size:
-        parser.error("Held-out text contains token IDs outside the checkpoint vocabulary.")
+    tokens = _encode_compact_tensor(text, tokenizer)
+    if len(tokens) < 2:
+        parser.error("Held-out text must contain at least two tokens.")
 
     model = OdinModel(cfg).to(device)
     model.load_state_dict(checkpoint["model"])

@@ -1,4 +1,5 @@
 import json
+from array import array
 from collections import Counter
 from pathlib import Path
 
@@ -8,8 +9,12 @@ class ByteTokenizer:
 
     vocab_size = 256
 
+    def encode_compact(self, text):
+        """Encode into a compact one-byte-per-token buffer."""
+        return array("B", text.encode("utf-8"))
+
     def encode(self, text):
-        return list(text.encode("utf-8"))
+        return list(self.encode_compact(text))
 
     def decode(self, tokens):
         return bytes(int(token) for token in tokens).decode("utf-8", errors="replace")
@@ -19,7 +24,7 @@ class ByteTokenizer:
 
 
 class ByteBPETokenizer:
-    """Small, dependency-free byte-level BPE tokenizer trained from raw text."""
+    """Dependency-free byte-level BPE tokenizer trained from raw text."""
 
     base_vocab_size = 256
 
@@ -51,7 +56,7 @@ class ByteBPETokenizer:
         if min_frequency < 2:
             raise ValueError("min_frequency must be at least 2.")
 
-        tokens = list(text.encode("utf-8"))
+        tokens = array("I", text.encode("utf-8"))
         merges = []
 
         while len(merges) + cls.base_vocab_size < vocab_size and len(tokens) > 1:
@@ -66,7 +71,7 @@ class ByteBPETokenizer:
                 break
 
             new_token_id = cls.base_vocab_size + len(merges)
-            merged = []
+            merged = array("I")
             cursor = 0
             while cursor < len(tokens):
                 if (
@@ -83,11 +88,12 @@ class ByteBPETokenizer:
 
         return cls(merges, metadata=metadata)
 
-    def encode(self, text):
-        tokens = list(text.encode("utf-8"))
+    def encode_compact(self, text):
+        """Encode tokens into a compact uint32 buffer rather than Python int objects."""
+        tokens = array("I", text.encode("utf-8"))
         for index, (left, right) in enumerate(self.merges):
             merged_id = self.base_vocab_size + index
-            merged = []
+            merged = array("I")
             cursor = 0
             while cursor < len(tokens):
                 if (
@@ -102,6 +108,9 @@ class ByteBPETokenizer:
                     cursor += 1
             tokens = merged
         return tokens
+
+    def encode(self, text):
+        return list(self.encode_compact(text))
 
     def decode(self, tokens):
         output = bytearray()
@@ -135,7 +144,7 @@ class ByteBPETokenizer:
     @classmethod
     def from_dict(cls, data):
         if data.get("type") != "byte_bpe" or data.get("version") != 1:
-            raise ValueError("Unsupported tokenizer format.")
+            raise ValueError("Unsupported BPE tokenizer format.")
         tokenizer = cls(data.get("merges", []), metadata=data.get("metadata", {}))
         if int(data.get("vocab_size", tokenizer.vocab_size)) != tokenizer.vocab_size:
             raise ValueError("Tokenizer vocabulary size does not match its merge table.")

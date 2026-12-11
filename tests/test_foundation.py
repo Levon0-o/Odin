@@ -34,6 +34,26 @@ class TokenizerTests(unittest.TestCase):
         self.assertGreater(tokenizer.vocab_size, 256)
         self.assertEqual(tokenizer.decode(tokenizer.encode(sample)), sample)
 
+    def test_bpe_compact_encoding_matches_public_list_encoding(self):
+        tokenizer = ByteBPETokenizer.train("abcabcabc odin odin " * 10, vocab_size=280)
+        text = "ODIN abcabc こんにちは"
+        self.assertEqual(list(tokenizer.encode_compact(text)), tokenizer.encode(text))
+
+    def test_compact_data_storage_does_not_use_int64(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "corpus.txt"
+            sample = "ODIN byte storage check. " * 20
+            path.write_text(sample, encoding="utf-8")
+            train, validation, info = load_and_split_data(
+                path, ByteTokenizer(), context_length=8, validation_fraction=0.2
+            )
+            self.assertEqual(train.dtype, torch.uint8)
+            self.assertEqual(validation.dtype, torch.uint8)
+            self.assertEqual(info["storage_dtype"], "torch.uint8")
+            x, y = get_batch(train, 2, 8, "cpu")
+            self.assertEqual(x.dtype, torch.long)
+            self.assertEqual(y.dtype, torch.long)
+
     def test_bpe_serialization_preserves_encoding(self):
         tokenizer = ByteBPETokenizer.train("abcabcabc abcabc", vocab_size=270)
         restored = tokenizer_from_dict(tokenizer.to_dict())

@@ -17,6 +17,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 
 - Byte-level UTF-8 tokenizer (256 token IDs).
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
+- Compact byte/uint32 token buffers to avoid one Python integer object per token during model data loading.
 - Decoder-only Transformer with causal self-attention.
 - Random parameter initialization.
 - Next-token training objective with AdamW.
@@ -30,7 +31,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
 - Runtime personality loader and a prototype interactive chat CLI.
 - A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
-- CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, and text generation.
+- CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
 
@@ -131,10 +132,10 @@ odin/
   core/model.py       Transformer, attention, feed-forward blocks
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
-  data.py             dataset splitting and next-token batches
+  data.py             compact token loading, dataset split and next-token batches
   evaluate.py          independent held-out evaluation
   metrics.py           JSON Lines experiment logging
-  tokenizer.py        byte tokenizer, custom byte-BPE trainer, serialization
+  tokenizer.py        byte tokenizer, custom byte-BPE trainer, compact encoding, serialization
   tokenizer_train.py  BPE tokenizer training command
   native_backend.py   ctypes bridge to our optional native C++ library
   personality.py      runtime personality loader and bounded prompt builder
