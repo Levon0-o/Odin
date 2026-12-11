@@ -1,8 +1,26 @@
+import math
+
 import torch
 from torch import nn
 from torch.nn import functional as F
 
 from odin.config import ModelConfig
+
+
+class RMSNorm(nn.Module):
+    """Root-mean-square normalization with a learned per-channel scale."""
+
+    def __init__(self, width, eps=1e-6):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(width))
+        self.eps = eps
+
+    def forward(self, x):
+        inverse_rms = torch.rsqrt(
+            x.float().pow(2).mean(dim=-1, keepdim=True) + self.eps
+        ).to(dtype=x.dtype)
+        normalized = x * inverse_rms
+        return normalized * self.weight.to(dtype=x.dtype)
 
 
 class CausalSelfAttention(nn.Module):
@@ -12,9 +30,48 @@ class CausalSelfAttention(nn.Module):
             raise ValueError("d_model must be divisible by n_heads")
         self.n_heads = cfg.n_heads
         self.head_dim = cfg.d_model // cfg.n_heads
+        if self.head_dim % 2 != 0:
+            raise ValueError("attention head dimension must be even for rotary embeddings.")
+
+        inverse_frequencies = 1.0 / (
+            cfg.rope_theta
+            ** (
+                torch.arange(0, self.head_dim, 2, dtype=torch.float32)
+                / self.head_dim
+            )
+        )
+        self.register_buffer("inverse_frequencies", inverse_frequencies, persistent=False)
+
         self.qkv = nn.Linear(cfg.d_model, 3 * cfg.d_model, bias=False)
         self.proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
         self.dropout = nn.Dropout(cfg.dropout)
+
+    def _apply_rotary_embedding(self, value, start_position):
+        """Rotate paired channels using absolute token positions, including KV-cache offsets."""
+        seq_len = value.shape[2]
+        positions = torch.arange(
+            start_position,
+            start_position + seq_len,
+            device=value.device,
+            dtype=torch.float32,
+        )
+        frequencies = torch.outer(
+            positions,
+            self.inverse_frequencies.to(device=value.device),
+        )
+        cos = frequencies.cos().to(dtype=value.dtype)[None, None, :, :]
+        sin = frequencies.sin().to(dtype=value.dtype)[None, None, :, :]
+
+        even = value[..., 0::2]
+        odd = value[..., 1::2]
+        rotated = torch.stack(
+            (
+                even * cos - odd * sin,
+                even * sin + odd * cos,
+            ),
+            dim=-1,
+        )
+        return rotated.flatten(-2)
 
     def forward(self, x, past_key_value=None, use_cache=False):
         batch, seq_len, width = x.shape
@@ -29,6 +86,11 @@ class CausalSelfAttention(nn.Module):
         if past_key_value is not None:
             past_key, past_value = past_key_value
             past_length = past_key.shape[2]
+
+        q = self._apply_rotary_embedding(q, past_length)
+        k = self._apply_rotary_embedding(k, past_length)
+
+        if past_key_value is not None:
             k = torch.cat((past_key, k), dim=2)
             v = torch.cat((past_value, v), dim=2)
 
@@ -63,53 +125,58 @@ class CausalSelfAttention(nn.Module):
         return self.proj(out), present
 
 
-class FeedForward(nn.Module):
+class SwiGLU(nn.Module):
+    """Gated feed-forward block with a parameter budget comparable to a 4x GELU MLP."""
+
     def __init__(self, cfg: ModelConfig):
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(cfg.d_model, 4 * cfg.d_model),
-            nn.GELU(),
-            nn.Linear(4 * cfg.d_model, cfg.d_model),
-            nn.Dropout(cfg.dropout),
-        )
+        target_width = int((8 * cfg.d_model) / 3)
+        hidden_width = ((target_width + 7) // 8) * 8
+        self.gate_proj = nn.Linear(cfg.d_model, hidden_width, bias=False)
+        self.up_proj = nn.Linear(cfg.d_model, hidden_width, bias=False)
+        self.down_proj = nn.Linear(hidden_width, cfg.d_model, bias=False)
+        self.dropout = nn.Dropout(cfg.dropout)
 
     def forward(self, x):
-        return self.net(x)
+        gated = F.silu(self.gate_proj(x)) * self.up_proj(x)
+        return self.dropout(self.down_proj(gated))
 
 
 class TransformerBlock(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
-        self.ln1 = nn.LayerNorm(cfg.d_model)
+        self.norm1 = RMSNorm(cfg.d_model)
         self.attn = CausalSelfAttention(cfg)
-        self.ln2 = nn.LayerNorm(cfg.d_model)
-        self.ff = FeedForward(cfg)
+        self.norm2 = RMSNorm(cfg.d_model)
+        self.ff = SwiGLU(cfg)
 
     def forward(self, x, past_key_value=None, use_cache=False):
         attention_output, present = self.attn(
-            self.ln1(x),
+            self.norm1(x),
             past_key_value=past_key_value,
             use_cache=use_cache,
         )
         x = x + attention_output
-        x = x + self.ff(self.ln2(x))
+        x = x + self.ff(self.norm2(x))
         return x, present
 
 
 class OdinModel(nn.Module):
-    """Decoder-only Transformer trained from randomly initialized weights."""
+    """Decoder-only Transformer with RoPE, RMSNorm, SwiGLU and tied token embeddings."""
 
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.cfg = cfg
         self.token_embedding = nn.Embedding(cfg.vocab_size, cfg.d_model)
-        self.position_embedding = nn.Embedding(cfg.context_length, cfg.d_model)
         self.blocks = nn.ModuleList(
             [TransformerBlock(cfg) for _ in range(cfg.n_layers)]
         )
-        self.final_norm = nn.LayerNorm(cfg.d_model)
+        self.final_norm = RMSNorm(cfg.d_model)
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self.apply(self._init_weights)
+
+        # Share the same parameter for input token lookup and output token prediction.
+        self.lm_head.weight = self.token_embedding.weight
 
     @staticmethod
     def _init_weights(module):
@@ -140,10 +207,7 @@ class OdinModel(nn.Module):
                 f"context {self.cfg.context_length}."
             )
 
-        positions = torch.arange(
-            past_length, past_length + seq_len, device=idx.device
-        )
-        x = self.token_embedding(idx) + self.position_embedding(positions)[None, :, :]
+        x = self.token_embedding(idx)
 
         presents = []
         for layer_index, block in enumerate(self.blocks):

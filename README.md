@@ -18,8 +18,8 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Byte-level UTF-8 tokenizer (256 token IDs).
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
-- Decoder-only Transformer with fused scaled-dot-product attention and incremental KV-cached generation.
-- Random parameter initialization.
+- Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
+- Random parameter initialization with shared token embedding/output projection weights.
 - Next-token training objective with AdamW, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
 - Chronological train/validation split.
 - Periodic train and validation loss measurement.
@@ -159,7 +159,7 @@ By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are ap
 
 ```text
 odin/
-  core/model.py       Transformer, fused SDPA, attention KV cache, feed-forward blocks
+  core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, attention KV cache
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   data.py             compact token loading, dataset split and next-token batches

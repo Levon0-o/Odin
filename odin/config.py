@@ -11,6 +11,7 @@ class ModelConfig:
     n_heads: int = 4
     n_layers: int = 4
     dropout: float = 0.1
+    rope_theta: float = 10000.0
 
     def __post_init__(self):
         if self.vocab_size < 2:
@@ -25,8 +26,12 @@ class ModelConfig:
             raise ValueError("n_layers must be positive.")
         if self.d_model % self.n_heads != 0:
             raise ValueError("d_model must be divisible by n_heads.")
+        if (self.d_model // self.n_heads) % 2 != 0:
+            raise ValueError("attention head dimension must be even for rotary embeddings.")
         if not 0.0 <= self.dropout < 1.0:
             raise ValueError("dropout must be in the range [0, 1).")
+        if self.rope_theta <= 0.0:
+            raise ValueError("rope_theta must be positive.")
 
 
 def load_model_config(path: str | Path = "config/model.json") -> ModelConfig:

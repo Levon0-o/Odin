@@ -7,7 +7,7 @@ import torch
 
 from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import ModelConfig
-from odin.core.model import OdinModel
+from odin.core.model import OdinModel, RMSNorm
 from odin.corpus import build_corpus
 from odin.data import get_batch, load_and_split_data, load_token_data, split_token_data
 from odin.evaluate import evaluate_tokens
@@ -269,6 +269,45 @@ class ModelTests(unittest.TestCase):
     def test_model_config_rejects_invalid_dropout(self):
         with self.assertRaises(ValueError):
             ModelConfig(dropout=1.0)
+
+    def test_model_config_rejects_odd_attention_head_dimension(self):
+        with self.assertRaises(ValueError):
+            ModelConfig(
+                vocab_size=32,
+                context_length=8,
+                d_model=15,
+                n_heads=3,
+                n_layers=2,
+            )
+
+    def test_model_config_rejects_invalid_rope_theta(self):
+        with self.assertRaises(ValueError):
+            ModelConfig(rope_theta=0.0)
+
+    def test_input_and_output_embeddings_are_tied(self):
+        self.assertIs(
+            self.model.token_embedding.weight,
+            self.model.lm_head.weight,
+        )
+
+    def test_rms_norm_matches_reference_formula(self):
+        norm = RMSNorm(width=4, eps=1e-6)
+        values = torch.tensor([[1.0, -2.0, 3.0, -4.0]])
+        expected = values * torch.rsqrt(values.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+        torch.testing.assert_close(norm(values), expected)
+
+    def test_rotary_embedding_preserves_each_channel_pair_norm(self):
+        attention = self.model.blocks[0].attn
+        values = torch.randn(2, attention.n_heads, 5, attention.head_dim)
+        rotated = attention._apply_rotary_embedding(values, start_position=7)
+        before = values.reshape(*values.shape[:-1], -1, 2).norm(dim=-1)
+        after = rotated.reshape(*rotated.shape[:-1], -1, 2).norm(dim=-1)
+        torch.testing.assert_close(after, before, atol=1e-6, rtol=1e-6)
+        self.assertFalse(torch.allclose(rotated, values))
+
+    def test_swiglu_feed_forward_returns_model_width(self):
+        output = self.model.blocks[0].ff(torch.randn(2, 5, self.cfg.d_model))
+        self.assertEqual(tuple(output.shape), (2, 5, self.cfg.d_model))
 
     def test_forward_shape_and_loss(self):
         tokens = torch.randint(0, self.cfg.vocab_size, (2, 8))
