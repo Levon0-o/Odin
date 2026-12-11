@@ -1,68 +1,335 @@
 import argparse
+import hashlib
 import json
+import random
+import time
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
+
 import torch
 
+from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
-from odin.tokenizer import ByteTokenizer
+from odin.data import load_and_split_data, get_batch
+from odin.hashes import sha256_file
+from odin.metrics import append_metric
+from odin.optim import build_adamw_optimizer
+from odin.schedule import cosine_learning_rate
+from odin.tokenizer import load_tokenizer
 
-def get_batch(data, batch_size, context_length, device):
-    max_start = len(data) - context_length - 1
-    if max_start <= 0:
-        raise ValueError("Training text is too short for the configured context length.")
-    starts = torch.randint(0, max_start, (batch_size,))
-    x = torch.stack([data[i:i + context_length] for i in starts.tolist()])
-    y = torch.stack([data[i + 1:i + context_length + 1] for i in starts.tolist()])
-    return x.to(device), y.to(device)
+
+@torch.no_grad()
+def estimate_loss(model, train_data, val_data, cfg, batch_size, eval_iters, device):
+    """Estimate mean next-token loss on separate training and validation samples."""
+    was_training = model.training
+    model.eval()
+    results = {}
+    for split_name, split_data in (("train", train_data), ("validation", val_data)):
+        losses = []
+        for _ in range(eval_iters):
+            x, y = get_batch(split_data, batch_size, cfg.context_length, device)
+            _, loss = model(x, y)
+            losses.append(loss.item())
+        results[split_name] = sum(losses) / len(losses)
+    model.train(was_training)
+    return results
+
+
+def _rng_state():
+    return {
+        "torch_cpu": torch.get_rng_state(),
+        "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+    }
+
+
+def _restore_rng_state(state):
+    torch.set_rng_state(state["torch_cpu"].cpu())
+    cuda_states = state.get("torch_cuda", [])
+    if cuda_states and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(cuda_states)
+
+
+def _checkpoint_payload(
+    model, optimizer, cfg, step, seed, device, dataset_info,
+    train_settings, metrics, parameter_count, run_id, tokenizer_data, scaler
+):
+    return {
+        "model": model.state_dict(),
+        "config": cfg.__dict__,
+        "tokenizer": tokenizer_data,
+        "training": {
+            "seed": seed,
+            "step": step,
+            "optimizer": "AdamW",
+            "optimizer_state": optimizer.state_dict(),
+            "scaler_state": scaler.state_dict() if scaler is not None else None,
+            "dataset": dataset_info,
+            "settings": train_settings,
+            "metrics": metrics,
+            "parameter_count": parameter_count,
+            "device": device,
+            "torch_version": str(torch.__version__),
+            "run_id": run_id,
+            "rng_state": _rng_state(),
+        },
+    }
+
 
 def main():
     parser = argparse.ArgumentParser(description="Train ODIN from random initialization.")
-    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--steps", type=int, default=None, help="Target total step, including resumed steps.")
     parser.add_argument("--data", default="data/train.txt")
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
+    parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
+    parser.add_argument("--resume", action="store_true", help="Continue from --checkpoint.")
+    parser.add_argument("--metrics", default="runs/odin-0/metrics.jsonl")
+    parser.add_argument("--save-interval", type=int, default=None)
     args = parser.parse_args()
 
-    torch.manual_seed(42)
-    cfg = load_model_config(args.model_config)
-    train_cfg = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
-    steps = args.steps or train_cfg["max_steps"]
+    base_cfg = load_model_config(args.model_config)
+    training_config = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
+    target_steps = args.steps if args.steps is not None else int(training_config["max_steps"])
+    if target_steps < 1:
+        parser.error("--steps must be at least 1")
 
-    text = Path(args.data).read_text(encoding="utf-8")
-    tokenizer = ByteTokenizer()
-    encoded = tokenizer.encode(text)
-    data = torch.tensor(encoded, dtype=torch.long)
+    seed = args.seed if args.seed is not None else int(training_config.get("seed", 42))
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"ODIN device: {device}")
-    if device == "cuda":
-        print(f"GPU: {torch.cuda.get_device_name(0)}")
-
-    model = OdinModel(cfg).to(device)
-    optimizer = torch.optim.AdamW(
-        model.parameters(),
-        lr=train_cfg["learning_rate"],
-        weight_decay=train_cfg["weight_decay"],
+    if args.device == "cuda" and not torch.cuda.is_available():
+        parser.error("CUDA was requested but is not available.")
+    device = (
+        "cuda" if args.device == "auto" and torch.cuda.is_available()
+        else "cpu" if args.device == "auto"
+        else args.device
     )
 
-    model.train()
-    for step in range(1, steps + 1):
-        x, y = get_batch(data, train_cfg["batch_size"], cfg.context_length, device)
-        _, loss = model(x, y)
+    tokenizer = load_tokenizer(args.tokenizer)
+    tokenizer_data = tokenizer.to_dict()
+    tokenizer_fingerprint = hashlib.sha256(
+        json.dumps(tokenizer_data, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    cfg = replace(base_cfg, vocab_size=tokenizer.vocab_size)
+
+    train_data, val_data, dataset_info = load_and_split_data(
+        args.data,
+        tokenizer,
+        cfg.context_length,
+        training_config.get("validation_fraction", 0.1),
+    )
+    dataset_info["sha256"] = sha256_file(args.data)
+    dataset_info["tokenizer_sha256"] = tokenizer_fingerprint
+
+    provenance_path = Path(args.data).with_suffix(Path(args.data).suffix + ".manifest.json")
+    if provenance_path.is_file():
+        provenance_bytes = provenance_path.read_bytes()
+        dataset_info["provenance_manifest"] = json.loads(provenance_bytes.decode("utf-8"))
+        dataset_info["provenance_manifest_sha256"] = hashlib.sha256(provenance_bytes).hexdigest()
+
+    batch_size = int(training_config["batch_size"])
+    learning_rate = float(training_config["learning_rate"])
+    weight_decay = float(training_config["weight_decay"])
+    grad_clip = float(training_config.get("grad_clip", 1.0))
+    grad_accum_steps = int(training_config.get("grad_accum_steps", 1))
+    warmup_steps = int(training_config.get("warmup_steps", 0))
+    lr_decay_steps = int(training_config.get("lr_decay_steps", training_config["max_steps"]))
+    min_learning_rate = float(
+        training_config.get("min_learning_rate", learning_rate * 0.1)
+    )
+    if grad_accum_steps < 1:
+        parser.error("grad_accum_steps must be at least 1")
+    if lr_decay_steps < 1 or warmup_steps < 0 or warmup_steps >= lr_decay_steps:
+        parser.error("LR schedule requires 0 <= warmup_steps < lr_decay_steps")
+    if not 0.0 <= min_learning_rate <= learning_rate:
+        parser.error("min_learning_rate must be between zero and learning_rate")
+    eval_interval = max(1, int(training_config.get("eval_interval", 50)))
+    eval_iters = max(1, int(training_config.get("eval_iters", 5)))
+    save_interval = args.save_interval or eval_interval
+    if save_interval < 1:
+        parser.error("--save-interval must be at least 1")
+
+    mixed_precision = bool(training_config.get("mixed_precision", False)) and device == "cuda"
+
+    train_settings = {
+        "batch_size": batch_size,
+        "learning_rate": learning_rate,
+        "weight_decay": weight_decay,
+        "grad_clip": grad_clip,
+        "grad_accum_steps": grad_accum_steps,
+        "mixed_precision": mixed_precision,
+        "lr_schedule": "linear_warmup_cosine",
+        "warmup_steps": warmup_steps,
+        "lr_decay_steps": lr_decay_steps,
+        "min_learning_rate": min_learning_rate,
+        "validation_fraction": float(training_config.get("validation_fraction", 0.1)),
+    }
+
+    print(f"ODIN device: {device}")
+    print(f"Tokenizer: {type(tokenizer).__name__} ({tokenizer.vocab_size} tokens)")
+    print(
+        f"Effective batch: {batch_size * grad_accum_steps} "
+        f"({batch_size} x {grad_accum_steps} accumulation steps)"
+    )
+    print(
+        f"LR schedule: linear warmup {warmup_steps} steps, cosine decay "
+        f"to {min_learning_rate:.2e} by step {lr_decay_steps}"
+    )
+    print(f"Mixed precision: {'CUDA FP16' if mixed_precision else 'disabled'}")
+    if device == "cuda":
+        print(f"GPU: {torch.cuda.get_device_name(0)}")
+    print(
+        f"Dataset: {dataset_info['raw_bytes']} UTF-8 bytes -> {dataset_info['total_tokens']} tokens "
+        f"(train={dataset_info['train_tokens']}, validation={dataset_info['validation_tokens']})"
+    )
+
+    model = OdinModel(cfg).to(device)
+    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    optimizer = build_adamw_optimizer(
+        model, learning_rate=learning_rate, weight_decay=weight_decay
+    )
+    scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
+    start_step = 0
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    last_metrics = {}
+
+    if args.resume:
+        checkpoint = load_checkpoint(args.checkpoint, device)
+        checkpoint_training = checkpoint.get("training")
+        if not checkpoint_training or "optimizer_state" not in checkpoint_training:
+            parser.error("Checkpoint lacks resumable optimizer metadata; start a fresh run.")
+        if checkpoint.get("config") != cfg.__dict__:
+            parser.error("Model configuration or tokenizer vocabulary differs from checkpoint.")
+        old_dataset = checkpoint_training.get("dataset", {})
+        if old_dataset.get("sha256") != dataset_info["sha256"]:
+            parser.error("Training dataset changed since the checkpoint was created.")
+        if old_dataset.get("tokenizer_sha256") != tokenizer_fingerprint:
+            parser.error("Tokenizer changed since the checkpoint was created.")
+        if old_dataset.get("provenance_manifest_sha256") != dataset_info.get("provenance_manifest_sha256"):
+            parser.error("Dataset provenance manifest changed since the checkpoint was created.")
+        if checkpoint_training.get("settings") != train_settings:
+            parser.error("Training settings differ from the checkpoint.")
+        if int(checkpoint_training.get("seed", seed)) != seed:
+            parser.error("Seed differs from the checkpoint.")
+        model.load_state_dict(checkpoint["model"])
+        optimizer.load_state_dict(checkpoint_training["optimizer_state"])
+        if scaler is not None:
+            scaler_state = checkpoint_training.get("scaler_state")
+            if not scaler_state:
+                parser.error("Checkpoint lacks CUDA GradScaler state; start a fresh run.")
+            scaler.load_state_dict(scaler_state)
+        start_step = int(checkpoint_training["step"])
+        run_id = checkpoint_training.get("run_id", run_id)
+        last_metrics = checkpoint_training.get("metrics", {})
+        _restore_rng_state(checkpoint_training["rng_state"])
+        print(f"Resuming run {run_id} at step {start_step}")
+
+    if target_steps <= start_step:
+        parser.error(
+            f"Target steps ({target_steps}) must be greater than checkpoint step ({start_step})."
+        )
+
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    started_at = time.perf_counter()
+    for step in range(start_step + 1, target_steps + 1):
+        model.train()
+        current_learning_rate = cosine_learning_rate(
+            step,
+            learning_rate,
+            min_learning_rate,
+            warmup_steps,
+            lr_decay_steps,
+        )
+        for parameter_group in optimizer.param_groups:
+            parameter_group["lr"] = current_learning_rate
+
         optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
+        accumulated_loss = torch.zeros((), device=device)
+        for _ in range(grad_accum_steps):
+            x, y = get_batch(train_data, batch_size, cfg.context_length, device)
+            if scaler is not None:
+                with torch.autocast(device_type="cuda", dtype=torch.float16):
+                    _, microbatch_loss = model(x, y)
+                scaler.scale(microbatch_loss / grad_accum_steps).backward()
+            else:
+                _, microbatch_loss = model(x, y)
+                (microbatch_loss / grad_accum_steps).backward()
+            accumulated_loss += microbatch_loss.detach() / grad_accum_steps
 
-        if step == 1 or step % train_cfg["eval_interval"] == 0 or step == steps:
-            print(f"step {step:>5}/{steps} | loss {loss.item():.4f}")
+        if scaler is not None:
+            scaler.unscale_(optimizer)
+        gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        if scaler is not None:
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            optimizer.step()
 
-    checkpoint_dir = Path("checkpoints")
-    checkpoint_dir.mkdir(exist_ok=True)
-    checkpoint_path = checkpoint_dir / "odin-0.pt"
-    torch.save({"model": model.state_dict(), "config": cfg.__dict__}, checkpoint_path)
-    print(f"Saved checkpoint: {checkpoint_path}")
+        should_evaluate = step == start_step + 1 or step % eval_interval == 0 or step == target_steps
+        if should_evaluate:
+            last_metrics = estimate_loss(
+                model, train_data, val_data, cfg, batch_size, eval_iters, device
+            )
+            elapsed = max(time.perf_counter() - started_at, 1e-9)
+            session_steps = step - start_step
+            session_tokens_seen = (
+                session_steps * batch_size * grad_accum_steps * cfg.context_length
+            )
+            total_tokens_seen = (
+                step * batch_size * grad_accum_steps * cfg.context_length
+            )
+            tokens_per_second = session_tokens_seen / elapsed
+            steps_per_second = session_steps / elapsed
+            peak_cuda_memory_mb = (
+                torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+                if device == "cuda"
+                else None
+            )
+            append_metric(args.metrics, {
+                "run_id": run_id,
+                "step": step,
+                "train_loss": last_metrics["train"],
+                "validation_loss": last_metrics["validation"],
+                "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
+                "learning_rate": current_learning_rate,
+                "gradient_norm": float(gradient_norm.detach().cpu()),
+                "mixed_precision": mixed_precision,
+                "session_tokens_seen": session_tokens_seen,
+                "total_tokens_seen": total_tokens_seen,
+                "tokens_per_second": tokens_per_second,
+                "steps_per_second": steps_per_second,
+                "peak_cuda_memory_mb": peak_cuda_memory_mb,
+                "elapsed_seconds": round(elapsed, 3),
+            })
+            print(
+                f"step {step:>5}/{target_steps} | "
+                f"lr {current_learning_rate:.2e} | "
+                f"{tokens_per_second:.0f} tok/s | "
+                f"train {last_metrics['train']:.4f} | "
+                f"validation {last_metrics['validation']:.4f}"
+            )
+
+        if step % save_interval == 0 or step == target_steps:
+            payload = _checkpoint_payload(
+                model, optimizer, cfg, step, seed, device, dataset_info,
+                train_settings, last_metrics, parameter_count, run_id, tokenizer_data, scaler
+            )
+            save_checkpoint(args.checkpoint, payload)
+            print(f"Checkpoint saved at step {step}: {args.checkpoint}")
+
+    print(f"Parameters: {parameter_count:,}")
+    print(f"Final train loss: {last_metrics.get('train', float('nan')):.4f}")
+    print(f"Final validation loss: {last_metrics.get('validation', float('nan')):.4f}")
+    print(f"Experiment log: {args.metrics}")
+
 
 if __name__ == "__main__":
     main()

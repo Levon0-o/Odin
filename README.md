@@ -1,16 +1,63 @@
 # ODIN
 
-An independently developed language-model project. ODIN starts with randomly initialized weights and a custom decoder-only Transformer. PyTorch is used only as the initial tensor/autograd/GPU backend.
+**ODIN — Autonomous System**
+
+An independently developed language-model project. ODIN starts with randomly initialized weights and a custom decoder-only Transformer. PyTorch is the initial tensor, automatic-differentiation, and GPU-compute backend; the model architecture, tokenizer, training loop, evaluation, generation, and project logic are implemented in this repository.
+
+## Project principles
+
+1. **No pretrained intelligence:** all ODIN model weights begin from random initialization.
+2. **No hosted model inference:** no Ollama, third-party model checkpoint, or AI API is used.
+3. **Own the architecture:** model, tokenizer, training, evaluation, and inference logic live in this repository.
+4. **Hybrid compute roadmap:** begin with PyTorch; progressively implement and validate selected tensor operations in our own C++/CUDA backend.
+5. **Evidence over claims:** track validation metrics, tests, dataset provenance, and checkpoint metadata.
+6. **Controlled autonomy:** future tools and computer access must use explicit permission boundaries.
+
+## Current milestone: ODIN-0
+
+- Byte-level UTF-8 tokenizer (256 token IDs).
+- Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
+- File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
+- Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
+- Random parameter initialization with shared token embedding/output projection weights.
+- Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
+- Optional CUDA FP16 mixed precision with gradient scaling; CPU runs automatically use full precision.
+- Chronological train/validation split.
+- Periodic train and validation loss measurement.
+- Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
+- Resumable training through `--resume`.
+- JSON Lines experiment metrics, including learning rate, gradient norm, token throughput, tokens seen, mixed-precision mode and peak CUDA memory.
+- Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
+- Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
+- Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
+- Runtime personality loader and a prototype interactive chat CLI.
+- Optional local SQLite conversation history, enabled only with `--save-history`; no automatic cloud sync.
+- A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
+- CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
+
+The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
+
+### Training controls
+
+The training configuration supports:
+- `grad_accum_steps`: micro-batches per optimizer update; effective batch size is `batch_size × grad_accum_steps`.
+- `mixed_precision`: enable CUDA FP16 autocast and gradient scaling when a CUDA device is selected; CPU training remains full precision.
+- `warmup_steps`: linear increase from zero to the base learning rate.
+- `lr_decay_steps`: fixed step at which cosine decay reaches its minimum.
+- `min_learning_rate`: lower bound after cosine decay.
+
+The scheduler is stateless and derived from the saved global step and validated settings, so resumed runs continue the same learning-rate curve.
 
 ## Requirements
 
 - Python 3.12 recommended
-- PyTorch (CPU or CUDA build)
+- PyTorch 2.2 or newer
+- CMake 3.18+ and a C++17 compiler for the optional native backend
 - Windows 10/11, Linux, or macOS
 
-No pretrained model is downloaded or used.
+Install the PyTorch build suitable for your hardware from the [official PyTorch selector](https://pytorch.org/get-started/locally/).
 
-## Quick start (Windows PowerShell)
+### Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
@@ -19,38 +66,136 @@ python -m pip install --upgrade pip
 pip install -e .
 ```
 
-Install the PyTorch build appropriate for your machine from https://pytorch.org/get-started/locally/.
-For an initial CPU-only smoke test, the regular `pip install torch` package is sufficient.
+### Build the custom C++ CPU backend (optional)
 
-Then:
+Install CMake and Visual Studio Build Tools with the C++ workload, then run:
 
 ```powershell
-python -m odin.train --steps 300
-python -m odin.generate --prompt "ODIN"
+cmake -S native -B build/native
+cmake --build build/native --config Release
+$env:ODIN_NATIVE_LIBRARY = (Resolve-Path .\build\native\Release\odin_native.dll).Path
 ```
 
-The included `data/train.txt` is only a tiny smoke-test corpus. It is not sufficient to produce a capable assistant. The first run tests that the model, training loop, checkpointing, and generation work end-to-end.
+See `native/README.md` for Linux instructions and operation details. The current native backend is a correctness-first CPU reference, not a GPU accelerator and not yet integrated into autograd or Transformer training.
 
-## Project principles
+### Prepare a training corpus
 
-1. Model weights start from random initialization.
-2. No pretrained checkpoints, hosted AI APIs, or external model inference.
-3. Dataset provenance and licenses must be checked before training.
-4. Personality instructions influence runtime behaviour; they do not magically change model weights.
-5. Tool execution and computer access are separate future modules and must require explicit permissions.
+1. Put plain-text source files in `data/raw/`.
+2. Copy `data/sources.example.json` to `data/sources.json`.
+3. For each file, record its relative path, title, source, exact licence, and set `use_allowed` to `true` only after checking that the licence and terms permit your intended training use.
+4. Build the corpus:
 
-## Initial model
+```powershell
+python -m odin.corpus --root data/raw --manifest data/sources.json --output data/corpus.txt
+```
 
-The starter configuration is deliberately small:
-- byte-level tokenizer (256 possible byte values)
-- decoder-only Transformer
-- causal self-attention
-- next-byte prediction objective
-- AdamW optimizer
-- checkpoint save/load
+ODIN normalizes Unicode and line endings, skips duplicate documents, writes `data/corpus.txt`, and creates a sidecar provenance manifest. It does not independently verify licences or grant permission. The raw source folder and generated corpus are excluded from Git by `.gitignore`.
 
-Byte tokenization avoids a downloaded vocabulary and keeps the first prototype simple. A trainable subword tokenizer can be implemented later.
+### Run tests
 
-## Current limitations
+```powershell
+python -m unittest discover -s tests -v
+```
 
-ODIN-0 is an engineering prototype, not a capable general-purpose AI. With the tiny included corpus it will mostly learn superficial patterns. Useful language modelling requires substantially more high-quality, legally usable training text and compute.
+### Train ODIN's tokenizer from scratch
+
+```powershell
+python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320
+```
+
+This writes `artifacts/tokenizer.json`. BPE training only sees the training prefix; the held-out tail is excluded from tokenizer fitting. If this file is absent, ODIN uses the built-in byte tokenizer.
+
+### Train ODIN from random initialization
+
+```powershell
+python -m odin.train --data data/corpus.txt --steps 300
+```
+
+### Resume training
+
+```powershell
+python -m odin.train --data data/corpus.txt --steps 600 --resume
+```
+
+Resume requires the same model configuration, tokenizer, training dataset contents and provenance manifest, batch size, gradient-accumulation settings, learning-rate schedule, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps. The LR decay horizon is fixed by `lr_decay_steps` in the training config, so extending a run does not silently change its schedule.
+
+### Evaluate on a separate held-out text file
+
+```powershell
+python -m odin.evaluate --checkpoint checkpoints/odin-0.pt --data data/heldout.txt
+```
+
+The evaluator reports next-token cross-entropy, perplexity, and bits per token. The held-out text must not overlap with the training corpus; otherwise the score is not a valid generalization measurement.
+
+### Generate text and chat
+
+```powershell
+python -m odin.generate --prompt "ODIN" --tokens 120
+python -m odin.chat
+```
+
+Edit `personality/identity.md`, `personality/behavior.md`, or add `personality/instructions.md` to change the runtime system prompt. These files are inserted into the chat context; they do not update neural-network weights. Following those instructions reliably requires suitable pretraining and instruction fine-tuning, which ODIN has not completed yet.
+
+### Save and resume local chat history (opt-in)
+
+```powershell
+python -m odin.chat --save-history
+```
+
+ODIN saves conversation messages to `data/odin_memory.sqlite3` on this device. History is not saved unless `--save-history` is supplied.
+
+To list, inspect, resume, or delete saved conversations:
+
+```powershell
+python -m odin.memory list
+python -m odin.memory show 1
+python -m odin.chat --save-history --conversation-id 1
+python -m odin.memory delete 1 --yes
+```
+
+Use `/clear` to start a new conversation. The old saved conversation remains in the database. Deletion requires the explicit `--yes` flag.
+
+By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
+
+## Architecture
+
+```text
+odin/
+  core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, attention KV cache
+  checkpoint.py       atomic save and safe checkpoint loading
+  corpus.py            licensed-source corpus builder and provenance sidecar
+  data.py             compact token loading, dataset split and vectorized next-token batches
+  evaluate.py          independent held-out evaluation
+  memory.py            opt-in local SQLite conversation storage
+  metrics.py           JSON Lines experiment logging
+  tokenizer.py        byte tokenizer, custom byte-BPE trainer, compact encoding, serialization
+  tokenizer_train.py  BPE tokenizer training command
+  native_backend.py   ctypes bridge to our optional native C++ library
+  personality.py      runtime personality loader and bounded prompt builder
+  train.py            training, evaluation, resume, checkpoint metadata
+  generate.py         checkpoint-bound tokenizer and autoregressive generation
+  chat.py             interactive prototype chat CLI
+native/
+  odin_native.cpp     native float32 matrix multiplication and row softmax
+  CMakeLists.txt      C++17 shared-library build
+config/
+  model.json
+  training.json
+personality/
+  identity.md
+  behavior.md
+tests/
+  test_foundation.py
+```
+
+## Next milestones
+
+1. Establish passing tests and meaningful baselines on a properly licensed text corpus.
+2. Extend the data pipeline to large corpora and deterministic streaming/sharded batches.
+3. Profile native kernels, add optimized operations, and investigate a CUDA implementation.
+4. Integrate custom kernels through validated custom-autograd functions where worthwhile.
+5. Pretrain on an adequate corpus, then instruction-tune; expand semantic memory and controlled tool use only after the language model foundation is reliable.
+
+## Training data
+
+Only use datasets whose provenance and licence permit the intended use. Keep dataset manifests and preprocessing scripts in version control; do not commit large datasets or private material.

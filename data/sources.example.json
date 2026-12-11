@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "path": "example-document.txt",
+      "title": "Descriptive title",
+      "source": "Original source URL or a precise source description",
+      "license": "Exact licence name and version",
+      "use_allowed": false
+    }
+  ]
+}

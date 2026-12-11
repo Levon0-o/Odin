@@ -1,0 +1,45 @@
+name: ODIN tests
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      ODIN_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libodin_native.so
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+      - name: Build ODIN native CPU backend
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native --config Release
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Verify native backend is loaded
+        run: python -c "from odin.native_backend import native_available; assert native_available(), 'ODIN native library did not load'"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Smoke-test tokenizer, training, resume, and generation
+        run: |
+          python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
+          python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
+          python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
+          python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 and r['tokens_per_second'] > 0 and r['total_tokens_seen'] > 0 and r['mixed_precision'] is False for r in rows)"
+          python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
+          printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
+          python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
+          printf "smoke-test message\n/exit\n" | python -m odin.chat --checkpoint build/ci-odin.pt --save-history --memory-db build/ci-memory.sqlite3 --max-new-tokens 2
+          python -m odin.memory --db build/ci-memory.sqlite3 list

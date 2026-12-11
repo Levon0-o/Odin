@@ -3,5 +3,15 @@ __pycache__/
 *.py[cod]
 checkpoints/
 runs/
+artifacts/
+build/
+*.pt
+*.jsonl
+data/raw/
+data/sources.json
+data/corpus.txt
+data/corpus.txt.manifest.json
 .pytest_cache/
 .DS_Store
+
+data/odin_memory.sqlite3*
