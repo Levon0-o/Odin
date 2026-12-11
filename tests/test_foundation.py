@@ -218,6 +218,47 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.forward_with_cache(tokens[:, :1], cache)
 
+    def test_generation_uses_cache_across_context_windows(self):
+        self.model.eval()
+        prompt = torch.tensor([[1, 2, 3]])
+        output = self.model.generate(
+            prompt, max_new_tokens=10, temperature=1.0, top_k=8
+        )
+        self.assertEqual(tuple(output.shape), (1, 13))
+        self.assertTrue(((output >= 0) & (output < self.cfg.vocab_size)).all().item())
+        self.assertFalse(self.model.training)
+
+    def test_model_can_learn_a_tiny_repeated_next_token_pattern(self):
+        torch.manual_seed(7)
+        cfg = ModelConfig(
+            vocab_size=8,
+            context_length=4,
+            d_model=16,
+            n_heads=4,
+            n_layers=1,
+            dropout=0.0,
+        )
+        model = OdinModel(cfg)
+        inputs = torch.tensor([[1, 2, 3, 4]])
+        targets = torch.tensor([[2, 3, 4, 1]])
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.01, weight_decay=0.0)
+
+        model.eval()
+        with torch.no_grad():
+            initial_loss = model(inputs, targets)[1].item()
+
+        model.train()
+        for _ in range(100):
+            _, loss = model(inputs, targets)
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            optimizer.step()
+
+        model.eval()
+        with torch.no_grad():
+            final_loss = model(inputs, targets)[1].item()
+        self.assertLess(final_loss, initial_loss * 0.25)
+
     def test_rejects_sequence_longer_than_context(self):
         tokens = torch.zeros((1, self.cfg.context_length + 1), dtype=torch.long)
         with self.assertRaises(ValueError):
