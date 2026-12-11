@@ -224,6 +224,8 @@ def main():
             f"Target steps ({target_steps}) must be greater than checkpoint step ({start_step})."
         )
 
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     started_at = time.perf_counter()
     for step in range(start_step + 1, target_steps + 1):
         model.train()
@@ -238,12 +240,12 @@ def main():
             parameter_group["lr"] = current_learning_rate
 
         optimizer.zero_grad(set_to_none=True)
-        accumulated_loss = 0.0
+        accumulated_loss = torch.zeros((), device=device)
         for _ in range(grad_accum_steps):
             x, y = get_batch(train_data, batch_size, cfg.context_length, device)
             _, microbatch_loss = model(x, y)
             (microbatch_loss / grad_accum_steps).backward()
-            accumulated_loss += microbatch_loss.detach().item() / grad_accum_steps
+            accumulated_loss += microbatch_loss.detach() / grad_accum_steps
 
         gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
@@ -253,20 +255,40 @@ def main():
             last_metrics = estimate_loss(
                 model, train_data, val_data, cfg, batch_size, eval_iters, device
             )
-            elapsed = time.perf_counter() - started_at
+            elapsed = max(time.perf_counter() - started_at, 1e-9)
+            session_steps = step - start_step
+            session_tokens_seen = (
+                session_steps * batch_size * grad_accum_steps * cfg.context_length
+            )
+            total_tokens_seen = (
+                step * batch_size * grad_accum_steps * cfg.context_length
+            )
+            tokens_per_second = session_tokens_seen / elapsed
+            steps_per_second = session_steps / elapsed
+            peak_cuda_memory_mb = (
+                torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+                if device == "cuda"
+                else None
+            )
             append_metric(args.metrics, {
                 "run_id": run_id,
                 "step": step,
                 "train_loss": last_metrics["train"],
                 "validation_loss": last_metrics["validation"],
-                "microbatch_train_loss": accumulated_loss,
+                "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
+                "session_tokens_seen": session_tokens_seen,
+                "total_tokens_seen": total_tokens_seen,
+                "tokens_per_second": tokens_per_second,
+                "steps_per_second": steps_per_second,
+                "peak_cuda_memory_mb": peak_cuda_memory_mb,
                 "elapsed_seconds": round(elapsed, 3),
             })
             print(
                 f"step {step:>5}/{target_steps} | "
                 f"lr {current_learning_rate:.2e} | "
+                f"{tokens_per_second:.0f} tok/s | "
                 f"train {last_metrics['train']:.4f} | "
                 f"validation {last_metrics['validation']:.4f}"
             )

@@ -25,7 +25,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
 - Resumable training through `--resume`.
-- JSON Lines experiment metrics.
+- JSON Lines experiment metrics, including learning rate, gradient norm, token throughput, tokens seen and peak CUDA memory.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
 - Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
