@@ -32,21 +32,33 @@ class CausalSelfAttention(nn.Module):
             k = torch.cat((past_key, k), dim=2)
             v = torch.cat((past_value, v), dim=2)
 
-        total_length = k.shape[2]
-        query_positions = torch.arange(
-            past_length, past_length + seq_len, device=x.device
-        )
-        key_positions = torch.arange(total_length, device=x.device)
-        causal_mask = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
+        dropout_p = self.dropout.p if self.training else 0.0
+        if past_length == 0:
+            # Fused SDPA selects an optimized backend when the device/dtype supports it.
+            attended = F.scaled_dot_product_attention(
+                q,
+                k,
+                v,
+                dropout_p=dropout_p,
+                is_causal=True,
+            )
+        else:
+            total_length = k.shape[2]
+            query_positions = torch.arange(
+                past_length, past_length + seq_len, device=x.device
+            )
+            key_positions = torch.arange(total_length, device=x.device)
+            causal_mask = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
+            attended = F.scaled_dot_product_attention(
+                q,
+                k,
+                v,
+                attn_mask=causal_mask.unsqueeze(0).unsqueeze(0),
+                dropout_p=dropout_p,
+                is_causal=False,
+            )
 
-        scores = (q @ k.transpose(-2, -1)) * (self.head_dim ** -0.5)
-        scores = scores.masked_fill(
-            ~causal_mask.unsqueeze(0).unsqueeze(0),
-            torch.finfo(scores.dtype).min,
-        )
-        weights = self.dropout(F.softmax(scores, dim=-1))
-        out = weights @ v
-        out = out.transpose(1, 2).contiguous().view(batch, seq_len, width)
+        out = attended.transpose(1, 2).contiguous().view(batch, seq_len, width)
         present = (k, v) if use_cache else None
         return self.proj(out), present
 
