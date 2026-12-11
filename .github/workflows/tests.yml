@@ -40,3 +40,5 @@ jobs:
           python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
           printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
           python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
+          printf "smoke-test message\n/exit\n" | python -m odin.chat --checkpoint build/ci-odin.pt --save-history --memory-db build/ci-memory.sqlite3 --max-new-tokens 2
+          python -m odin.memory --db build/ci-memory.sqlite3 list

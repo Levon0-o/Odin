@@ -153,3 +153,47 @@ class ConversationStore:
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
         return False
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Inspect or remove ODIN's local conversation history.")
+    parser.add_argument("--db", default="data/odin_memory.sqlite3")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    list_parser = commands.add_parser("list", help="List saved conversations.")
+    list_parser.add_argument("--limit", type=int, default=20)
+
+    show_parser = commands.add_parser("show", help="Display messages from a conversation.")
+    show_parser.add_argument("conversation_id", type=int)
+    show_parser.add_argument("--limit", type=int, default=100)
+
+    delete_parser = commands.add_parser("delete", help="Delete a conversation and its messages.")
+    delete_parser.add_argument("conversation_id", type=int)
+    delete_parser.add_argument("--yes", action="store_true", help="Confirm deletion without a prompt.")
+
+    args = parser.parse_args()
+    try:
+        with ConversationStore(args.db) as store:
+            if args.command == "list":
+                for conversation in store.list_conversations(args.limit):
+                    title = conversation["title"] or "(untitled)"
+                    print(
+                        f"{conversation['id']:>5}  {conversation['updated_at']}  {title}"
+                    )
+            elif args.command == "show":
+                for message in store.load_messages(args.conversation_id, args.limit):
+                    print(f"{message['role'].upper()}> {message['content']}")
+            elif args.command == "delete":
+                if not args.yes:
+                    parser.error("Deletion requires --yes so it cannot happen accidentally.")
+                if not store.delete_conversation(args.conversation_id):
+                    parser.error(f"Conversation {args.conversation_id} was not found.")
+                print(f"Deleted conversation {args.conversation_id}.")
+    except (OSError, sqlite3.Error, KeyError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

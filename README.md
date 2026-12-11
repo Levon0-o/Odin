@@ -132,13 +132,16 @@ python -m odin.chat --save-history
 
 ODIN saves conversation messages to `data/odin_memory.sqlite3` on this device. History is not saved unless `--save-history` is supplied.
 
-To resume a saved conversation, use its ID:
+To list, inspect, resume, or delete saved conversations:
 
 ```powershell
+python -m odin.memory list
+python -m odin.memory show 1
 python -m odin.chat --save-history --conversation-id 1
+python -m odin.memory delete 1 --yes
 ```
 
-Use `/clear` to start a new conversation. The old saved conversation remains in the database. The storage layer also exposes a delete method for future history-management UI.
+Use `/clear` to start a new conversation. The old saved conversation remains in the database. Deletion requires the explicit `--yes` flag.
 
 By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
 
