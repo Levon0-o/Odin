@@ -10,7 +10,7 @@ from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.data import get_batch, split_token_data
 from odin.metrics import append_metric
-from odin.tokenizer import ByteTokenizer
+from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
 
 
 class TokenizerTests(unittest.TestCase):
@@ -22,6 +22,18 @@ class TokenizerTests(unittest.TestCase):
     def test_encoded_values_fit_byte_vocabulary(self):
         tokens = ByteTokenizer().encode("ODIN — autonomous system")
         self.assertTrue(all(0 <= token < 256 for token in tokens))
+
+    def test_bpe_train_encode_decode_round_trip(self):
+        sample = "abababab odin odin autonomous system " * 8
+        tokenizer = ByteBPETokenizer.train(sample, vocab_size=280, min_frequency=2)
+        self.assertGreater(tokenizer.vocab_size, 256)
+        self.assertEqual(tokenizer.decode(tokenizer.encode(sample)), sample)
+
+    def test_bpe_serialization_preserves_encoding(self):
+        tokenizer = ByteBPETokenizer.train("abcabcabc abcabc", vocab_size=270)
+        restored = tokenizer_from_dict(tokenizer.to_dict())
+        self.assertEqual(restored.encode("abcabc"), tokenizer.encode("abcabc"))
+        self.assertEqual(restored.decode(restored.encode("abcabc")), "abcabc")
 
 
 class DataTests(unittest.TestCase):

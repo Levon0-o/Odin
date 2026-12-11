@@ -3,6 +3,7 @@ import hashlib
 import json
 import random
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
 from odin.metrics import append_metric
-from odin.tokenizer import ByteTokenizer
+from odin.tokenizer import load_tokenizer
 
 
 @torch.no_grad()
@@ -49,11 +50,12 @@ def _restore_rng_state(state):
 
 def _checkpoint_payload(
     model, optimizer, cfg, step, seed, device, dataset_info,
-    train_settings, metrics, parameter_count, run_id
+    train_settings, metrics, parameter_count, run_id, tokenizer_data
 ):
     return {
         "model": model.state_dict(),
         "config": cfg.__dict__,
+        "tokenizer": tokenizer_data,
         "training": {
             "seed": seed,
             "step": step,
@@ -77,6 +79,7 @@ def main():
     parser.add_argument("--data", default="data/train.txt")
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
+    parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
@@ -85,7 +88,7 @@ def main():
     parser.add_argument("--save-interval", type=int, default=None)
     args = parser.parse_args()
 
-    cfg = load_model_config(args.model_config)
+    base_cfg = load_model_config(args.model_config)
     training_config = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
     target_steps = args.steps if args.steps is not None else int(training_config["max_steps"])
     if target_steps < 1:
@@ -105,15 +108,21 @@ def main():
         else args.device
     )
 
-    tokenizer = ByteTokenizer()
+    tokenizer = load_tokenizer(args.tokenizer)
+    tokenizer_data = tokenizer.to_dict()
+    tokenizer_fingerprint = hashlib.sha256(
+        json.dumps(tokenizer_data, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    cfg = replace(base_cfg, vocab_size=tokenizer.vocab_size)
+
     train_data, val_data, dataset_info = load_and_split_data(
         args.data,
         tokenizer,
         cfg.context_length,
         training_config.get("validation_fraction", 0.1),
     )
-    raw_data = Path(args.data).read_bytes()
-    dataset_info["sha256"] = hashlib.sha256(raw_data).hexdigest()
+    dataset_info["sha256"] = hashlib.sha256(Path(args.data).read_bytes()).hexdigest()
+    dataset_info["tokenizer_sha256"] = tokenizer_fingerprint
 
     batch_size = int(training_config["batch_size"])
     learning_rate = float(training_config["learning_rate"])
@@ -134,6 +143,7 @@ def main():
     }
 
     print(f"ODIN device: {device}")
+    print(f"Tokenizer: {type(tokenizer).__name__} ({tokenizer.vocab_size} tokens)")
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(
@@ -156,11 +166,16 @@ def main():
         if not checkpoint_training or "optimizer_state" not in checkpoint_training:
             parser.error("Checkpoint lacks resumable optimizer metadata; start a fresh run.")
         if checkpoint.get("config") != cfg.__dict__:
-            parser.error("Model configuration differs from the checkpoint.")
-        if checkpoint_training.get("dataset", {}).get("sha256") != dataset_info["sha256"]:
+            parser.error("Model configuration or tokenizer vocabulary differs from checkpoint.")
+        old_dataset = checkpoint_training.get("dataset", {})
+        if old_dataset.get("sha256") != dataset_info["sha256"]:
             parser.error("Training dataset changed since the checkpoint was created.")
+        if old_dataset.get("tokenizer_sha256") != tokenizer_fingerprint:
+            parser.error("Tokenizer changed since the checkpoint was created.")
         if checkpoint_training.get("settings") != train_settings:
             parser.error("Training settings differ from the checkpoint.")
+        if int(checkpoint_training.get("seed", seed)) != seed:
+            parser.error("Seed differs from the checkpoint.")
         model.load_state_dict(checkpoint["model"])
         optimizer.load_state_dict(checkpoint_training["optimizer_state"])
         start_step = int(checkpoint_training["step"])
@@ -190,15 +205,14 @@ def main():
                 model, train_data, val_data, cfg, batch_size, eval_iters, device
             )
             elapsed = time.perf_counter() - started_at
-            record = {
+            append_metric(args.metrics, {
                 "run_id": run_id,
                 "step": step,
                 "train_loss": last_metrics["train"],
                 "validation_loss": last_metrics["validation"],
                 "learning_rate": learning_rate,
                 "elapsed_seconds": round(elapsed, 3),
-            }
-            append_metric(args.metrics, record)
+            })
             print(
                 f"step {step:>5}/{target_steps} | "
                 f"train {last_metrics['train']:.4f} | "
@@ -208,7 +222,7 @@ def main():
         if step % save_interval == 0 or step == target_steps:
             payload = _checkpoint_payload(
                 model, optimizer, cfg, step, seed, device, dataset_info,
-                train_settings, last_metrics, parameter_count, run_id
+                train_settings, last_metrics, parameter_count, run_id, tokenizer_data
             )
             save_checkpoint(args.checkpoint, payload)
             print(f"Checkpoint saved at step {step}: {args.checkpoint}")
