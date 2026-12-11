@@ -64,7 +64,7 @@ class DataTests(unittest.TestCase):
             path.write_text(sample, encoding="utf-8")
             tokenizer = ByteBPETokenizer.train(sample[:100], vocab_size=270)
             train, validation, info = load_and_split_data(
-                path, tokenizer, context_length=8, validation_fraction=0.2
+                path, tokenizer, context_length=2, validation_fraction=0.2
             )
             self.assertEqual(info["raw_bytes"], len(sample.encode("utf-8")))
             self.assertEqual(info["total_tokens"], len(tokenizer.encode(sample)))
