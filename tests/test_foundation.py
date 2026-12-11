@@ -12,6 +12,7 @@ from odin.data import get_batch, split_token_data
 from odin.metrics import append_metric
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
+from odin.personality import build_chat_prompt, extract_generated_tokens, load_personality
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
 
 
@@ -26,7 +27,7 @@ class TokenizerTests(unittest.TestCase):
         self.assertTrue(all(0 <= token < 256 for token in tokens))
 
     def test_bpe_train_encode_decode_round_trip(self):
-        sample = "abababab odin odin autonomous system " * 8
+        sample = "abababab odin odin autonomous system こんにちは " * 8
         tokenizer = ByteBPETokenizer.train(sample, vocab_size=280, min_frequency=2)
         self.assertGreater(tokenizer.vocab_size, 256)
         self.assertEqual(tokenizer.decode(tokenizer.encode(sample)), sample)
@@ -119,6 +120,36 @@ class PersistenceTests(unittest.TestCase):
             append_metric(path, {"step": 10, "validation_loss": 1.8})
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual([row["step"] for row in rows], [5, 10])
+
+
+class PersonalityTests(unittest.TestCase):
+    def test_load_personality_uses_editable_files_in_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "identity.md").write_text("I am ODIN.", encoding="utf-8")
+            (root / "behavior.md").write_text("Be precise.", encoding="utf-8")
+            (root / "instructions.md").write_text("Use tools carefully.", encoding="utf-8")
+            loaded = load_personality(root)
+            self.assertLess(loaded.index("identity.md"), loaded.index("behavior.md"))
+            self.assertLess(loaded.index("behavior.md"), loaded.index("instructions.md"))
+
+    def test_chat_prompt_respects_context_and_includes_latest_message(self):
+        tokenizer = ByteTokenizer()
+        prompt = build_chat_prompt(
+            tokenizer,
+            "You are ODIN. Be concise.",
+            [
+                {"role": "user", "content": "old question " * 10},
+                {"role": "assistant", "content": "old answer " * 10},
+                {"role": "user", "content": "latest question"},
+            ],
+            context_length=64,
+        )
+        self.assertLessEqual(len(prompt), 64)
+        self.assertIn("latest question", tokenizer.decode(prompt))
+
+    def test_extract_generated_tokens(self):
+        self.assertEqual(extract_generated_tokens([1, 2, 3, 4], 2), [3, 4])
 
 
 @unittest.skipUnless(native_available(), "ODIN native C++ backend is not built.")

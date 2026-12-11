@@ -27,9 +27,10 @@ An independently developed language-model project. ODIN starts with randomly ini
 - JSON Lines experiment metrics.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
+- Runtime personality loader and a prototype interactive chat CLI.
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, and text generation.
 
-The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant.
+The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
 
 ## Requirements
 
@@ -95,6 +96,14 @@ Resume requires the same model configuration, tokenizer, training dataset conten
 python -m odin.generate --prompt "ODIN" --tokens 120
 ```
 
+### Interactive chat
+
+```powershell
+python -m odin.chat
+```
+
+Edit `personality/identity.md`, `personality/behavior.md`, or add `personality/instructions.md` to change the runtime system prompt. These files are inserted into the chat context; they do not update neural-network weights. Following those instructions reliably requires suitable pretraining and instruction fine-tuning, which ODIN has not completed yet.
+
 By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
 
 ## Architecture
@@ -108,8 +117,10 @@ odin/
   tokenizer.py        byte tokenizer, custom byte-BPE trainer, serialization
   tokenizer_train.py  BPE tokenizer training command
   native_backend.py   ctypes bridge to our optional native C++ library
+  personality.py      runtime personality loader and bounded prompt builder
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
+  chat.py             interactive prototype chat CLI
 native/
   odin_native.cpp     native float32 matrix multiplication and row softmax
   CMakeLists.txt      C++17 shared-library build
@@ -129,7 +140,7 @@ tests/
 2. Improve data ingestion, manifests, provenance checks, and scalable preprocessing.
 3. Profile native kernels, add optimized operations, and investigate a CUDA implementation.
 4. Integrate custom kernels through validated custom-autograd functions where worthwhile.
-5. Add instruction tuning, memory, and controlled tool use only after the language model foundation is reliable.
+5. Pretrain on an adequate corpus, then instruction-tune; expand memory and controlled tool use only after the language model foundation is reliable.
 
 ## Training data
 
