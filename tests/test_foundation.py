@@ -13,11 +13,50 @@ from odin.data import get_batch, load_and_split_data, load_token_data, split_tok
 from odin.evaluate import evaluate_tokens
 from odin.memory import ConversationStore
 from odin.metrics import append_metric
+from odin.optim import build_adamw_optimizer
 from odin.schedule import cosine_learning_rate
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
 from odin.personality import build_chat_prompt, extract_generated_tokens, load_personality
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
+
+
+class OptimizerTests(unittest.TestCase):
+    def test_adamw_excludes_one_dimensional_norm_scales_from_weight_decay(self):
+        model = OdinModel(ModelConfig(
+            vocab_size=32,
+            context_length=8,
+            d_model=16,
+            n_heads=4,
+            n_layers=2,
+            dropout=0.0,
+        ))
+        optimizer = build_adamw_optimizer(
+            model,
+            learning_rate=3e-4,
+            weight_decay=0.1,
+        )
+        groups = {
+            group["weight_decay"]: group["params"]
+            for group in optimizer.param_groups
+        }
+        decay_ids = {id(parameter) for parameter in groups[0.1]}
+        no_decay_ids = {id(parameter) for parameter in groups[0.0]}
+
+        self.assertIn(id(model.token_embedding.weight), decay_ids)
+        self.assertIn(id(model.blocks[0].norm1.weight), no_decay_ids)
+        self.assertTrue(decay_ids.isdisjoint(no_decay_ids))
+
+        model_parameter_ids = {id(parameter) for parameter in model.parameters()}
+        self.assertEqual(decay_ids | no_decay_ids, model_parameter_ids)
+        self.assertIs(model.token_embedding.weight, model.lm_head.weight)
+
+    def test_adamw_rejects_invalid_hyperparameters(self):
+        model = OdinModel(ModelConfig(vocab_size=16, context_length=4, d_model=8, n_heads=2, n_layers=1))
+        with self.assertRaises(ValueError):
+            build_adamw_optimizer(model, learning_rate=0.0, weight_decay=0.1)
+        with self.assertRaises(ValueError):
+            build_adamw_optimizer(model, learning_rate=0.001, weight_decay=-0.1)
 
 
 class LearningRateScheduleTests(unittest.TestCase):

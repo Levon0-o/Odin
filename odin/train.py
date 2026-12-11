@@ -15,6 +15,7 @@ from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
 from odin.hashes import sha256_file
 from odin.metrics import append_metric
+from odin.optim import build_adamw_optimizer
 from odin.schedule import cosine_learning_rate
 from odin.tokenizer import load_tokenizer
 
@@ -186,8 +187,8 @@ def main():
 
     model = OdinModel(cfg).to(device)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
-    optimizer = torch.optim.AdamW(
-        model.parameters(), lr=learning_rate, weight_decay=weight_decay
+    optimizer = build_adamw_optimizer(
+        model, learning_rate=learning_rate, weight_decay=weight_decay
     )
     start_step = 0
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

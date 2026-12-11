@@ -20,7 +20,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
 - Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
 - Random parameter initialization with shared token embedding/output projection weights.
-- Next-token training objective with AdamW, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
+- Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
 - Chronological train/validation split.
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
