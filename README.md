@@ -164,7 +164,7 @@ odin/
   core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, attention KV cache
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
-  data.py             compact token loading, dataset split and next-token batches
+  data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
   metrics.py           JSON Lines experiment logging

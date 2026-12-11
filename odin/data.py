@@ -87,8 +87,10 @@ def get_batch(data, batch_size, context_length, device):
             f"Dataset has {len(data)} tokens; need at least {context_length + 1}."
         )
     starts = torch.randint(0, max_start + 1, (batch_size,))
-    x = torch.stack([data[i:i + context_length] for i in starts.tolist()])
-    y = torch.stack([data[i + 1:i + context_length + 1] for i in starts.tolist()])
+    offsets = torch.arange(context_length)
+    indices = starts.unsqueeze(1) + offsets.unsqueeze(0)
+    x = data[indices]
+    y = data[indices + 1]
     return (
         x.to(device=device, dtype=torch.long),
         y.to(device=device, dtype=torch.long),
