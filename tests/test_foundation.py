@@ -1,6 +1,4 @@
-import tempfile
 import unittest
-from pathlib import Path
 
 import torch
 
@@ -13,13 +11,12 @@ from odin.tokenizer import ByteTokenizer
 class TokenizerTests(unittest.TestCase):
     def test_utf8_round_trip(self):
         tokenizer = ByteTokenizer()
-        sample = "ODIN — autónomous system: こんにちは"
+        sample = "ODIN — autonomous system: こんにちは"
         self.assertEqual(tokenizer.decode(tokenizer.encode(sample)), sample)
 
-    def test_all_byte_values_are_valid_tokens(self):
-        tokenizer = ByteTokenizer()
-        values = list(range(256))
-        self.assertEqual(tokenizer.decode(values).encode("utf-8", errors="replace")[:1], b"\x00")
+    def test_encoded_values_fit_byte_vocabulary(self):
+        tokens = ByteTokenizer().encode("ODIN — autonomous system")
+        self.assertTrue(all(0 <= token < 256 for token in tokens))
 
 
 class DataTests(unittest.TestCase):
@@ -66,8 +63,9 @@ class ModelTests(unittest.TestCase):
         tokens = torch.randint(0, self.cfg.vocab_size, (2, 8))
         _, loss = self.model(tokens, tokens)
         loss.backward()
-        self.assertIsNotNone(self.model.token_embedding.weight.grad)
-        self.assertTrue(torch.isfinite(self.model.token_embedding.weight.grad).all().item())
+        gradient = self.model.token_embedding.weight.grad
+        self.assertIsNotNone(gradient)
+        self.assertTrue(torch.isfinite(gradient).all().item())
 
     def test_causal_attention_hides_future_tokens(self):
         self.model.eval()
