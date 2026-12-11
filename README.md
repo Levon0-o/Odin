@@ -20,7 +20,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Decoder-only Transformer with causal self-attention.
 - Random parameter initialization.
 - Next-token training objective with AdamW.
-- Chronological train/validation split.
+- Chronological train/validation split, with raw-byte and token counts reported separately.
 - Periodic train and validation loss measurement.
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
 - Resumable training through `--resume`.

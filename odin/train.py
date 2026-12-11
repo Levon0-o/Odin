@@ -153,8 +153,8 @@ def main():
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(
-        f"Dataset: {dataset_info['total_bytes']} bytes "
-        f"(train={dataset_info['train_bytes']}, validation={dataset_info['validation_bytes']})"
+        f"Dataset: {dataset_info['raw_bytes']} UTF-8 bytes -> {dataset_info['total_tokens']} tokens "
+        f"(train={dataset_info['train_tokens']}, validation={dataset_info['validation_tokens']})"
     )
 
     model = OdinModel(cfg).to(device)

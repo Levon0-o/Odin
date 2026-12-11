@@ -22,15 +22,18 @@ def split_token_data(tokens, context_length, validation_fraction=0.1):
 
 def load_and_split_data(path, tokenizer, context_length, validation_fraction=0.1):
     source = Path(path)
-    text = source.read_text(encoding="utf-8")
+    raw_bytes = source.read_bytes()
+    text = raw_bytes.decode("utf-8")
     encoded = tokenizer.encode(text)
     tokens = torch.tensor(encoded, dtype=torch.long)
     train_data, val_data = split_token_data(tokens, context_length, validation_fraction)
     info = {
         "path": str(source),
-        "total_bytes": len(encoded),
-        "train_bytes": len(train_data),
-        "validation_bytes": len(val_data),
+        "raw_bytes": len(raw_bytes),
+        "total_tokens": len(encoded),
+        "train_tokens": len(train_data),
+        "validation_tokens": len(val_data),
+        "tokenizer_vocab_size": tokenizer.vocab_size,
         "validation_fraction": validation_fraction,
     }
     return train_data, val_data, info

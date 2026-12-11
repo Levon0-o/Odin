@@ -9,7 +9,7 @@ from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.corpus import build_corpus
-from odin.data import get_batch, split_token_data
+from odin.data import get_batch, load_and_split_data, split_token_data
 from odin.metrics import append_metric
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
@@ -55,6 +55,21 @@ class DataTests(unittest.TestCase):
         self.assertEqual(tuple(x.shape), (4, 6))
         self.assertTrue(torch.equal(y[:, :-1], x[:, 1:]))
         self.assertTrue(torch.equal(y[:, 0], x[:, 0] + 1))
+
+    def test_dataset_metadata_distinguishes_bytes_from_tokens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "corpus.txt"
+            sample = "abababab odin " * 30
+            path.write_text(sample, encoding="utf-8")
+            tokenizer = ByteBPETokenizer.train(sample[:100], vocab_size=270)
+            train, validation, info = load_and_split_data(
+                path, tokenizer, context_length=8, validation_fraction=0.2
+            )
+            self.assertEqual(info["raw_bytes"], len(sample.encode("utf-8")))
+            self.assertEqual(info["total_tokens"], len(tokenizer.encode(sample)))
+            self.assertEqual(info["train_tokens"], len(train))
+            self.assertEqual(info["validation_tokens"], len(validation))
+            self.assertNotIn("total_bytes", info)
 
     def test_rejects_too_small_dataset(self):
         with self.assertRaises(ValueError):
