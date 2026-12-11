@@ -28,5 +28,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .
+      - name: Verify native backend is loaded
+        run: python -c "from odin.native_backend import native_available; assert native_available(), 'ODIN native library did not load'"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Smoke-test tokenizer, training, resume, and generation
+        run: |
+          python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
+          python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
+          python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
+          python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4

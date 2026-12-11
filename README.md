@@ -26,9 +26,8 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Resumable training through `--resume`.
 - JSON Lines experiment metrics.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
-- Initial native C++ CPU kernels for matrix multiplication and stable row-wise softmax.
-- CI builds the native library and checks its numerical parity against PyTorch.
-- Unit tests for tokenizer, data batching, model shapes, gradients, causal masking, persistence, metrics, and native operations.
+- Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
+- CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, and text generation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant.
 

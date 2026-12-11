@@ -3,5 +3,9 @@ __pycache__/
 *.py[cod]
 checkpoints/
 runs/
+artifacts/
+build/
+*.pt
+*.jsonl
 .pytest_cache/
 .DS_Store
