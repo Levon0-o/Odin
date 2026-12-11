@@ -195,6 +195,29 @@ class ModelTests(unittest.TestCase):
         logits_b, _ = self.model(changed_future)
         self.assertTrue(torch.allclose(logits_a[:, :5], logits_b[:, :5], atol=1e-6))
 
+    def test_incremental_kv_cache_matches_full_forward(self):
+        self.model.eval()
+        tokens = torch.randint(0, self.cfg.vocab_size, (2, self.cfg.context_length))
+        full_logits, _ = self.model(tokens)
+
+        cache = None
+        incremental_logits = []
+        for position in range(tokens.shape[1]):
+            step_logits, cache = self.model.forward_with_cache(
+                tokens[:, position:position + 1], cache
+            )
+            incremental_logits.append(step_logits)
+
+        cached_logits = torch.cat(incremental_logits, dim=1)
+        torch.testing.assert_close(cached_logits, full_logits, atol=1e-5, rtol=1e-5)
+
+    def test_cached_forward_rejects_context_overflow(self):
+        self.model.eval()
+        tokens = torch.randint(0, self.cfg.vocab_size, (1, self.cfg.context_length))
+        _, cache = self.model.forward_with_cache(tokens)
+        with self.assertRaises(ValueError):
+            self.model.forward_with_cache(tokens[:, :1], cache)
+
     def test_rejects_sequence_longer_than_context(self):
         tokens = torch.zeros((1, self.cfg.context_length + 1), dtype=torch.long)
         with self.assertRaises(ValueError):

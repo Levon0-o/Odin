@@ -18,7 +18,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Byte-level UTF-8 tokenizer (256 token IDs).
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
 - Compact byte/uint32 token buffers to avoid one Python integer object per token during model data loading.
-- Decoder-only Transformer with causal self-attention.
+- Decoder-only Transformer with causal self-attention and incremental KV-cached generation.
 - Random parameter initialization.
 - Next-token training objective with AdamW.
 - Chronological train/validation split.
@@ -27,6 +27,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Resumable training through `--resume`.
 - JSON Lines experiment metrics.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
+- Incremental key/value caching, numerically tested against full-sequence forward passes.
 - Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
 - Runtime personality loader and a prototype interactive chat CLI.
@@ -140,7 +141,7 @@ odin/
   native_backend.py   ctypes bridge to our optional native C++ library
   personality.py      runtime personality loader and bounded prompt builder
   train.py            training, evaluation, resume, checkpoint metadata
-  generate.py         checkpoint-bound tokenizer and autoregressive generation
+  generate.py         checkpoint-bound tokenizer and autoregressive generation (KV cache)
   chat.py             interactive prototype chat CLI
 native/
   odin_native.cpp     native float32 matrix multiplication and row softmax
