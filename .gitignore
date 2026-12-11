@@ -13,3 +13,5 @@ data/corpus.txt
 data/corpus.txt.manifest.json
 .pytest_cache/
 .DS_Store
+
+data/odin_memory.sqlite3*

@@ -11,11 +11,57 @@ from odin.core.model import OdinModel
 from odin.corpus import build_corpus
 from odin.data import get_batch, load_and_split_data, split_token_data
 from odin.evaluate import evaluate_tokens
+from odin.memory import ConversationStore
 from odin.metrics import append_metric
 from odin.native_backend import matmul as native_matmul
 from odin.native_backend import native_available, softmax_rows as native_softmax_rows
 from odin.personality import build_chat_prompt, extract_generated_tokens, load_personality
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
+
+
+class MemoryTests(unittest.TestCase):
+    def test_local_conversations_persist_and_resume_in_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "nested" / "memory.sqlite3"
+            with ConversationStore(path) as store:
+                conversation_id = store.create_conversation()
+                store.append_message(conversation_id, "user", "first question")
+                store.append_message(conversation_id, "assistant", "first answer")
+                store.append_message(conversation_id, "user", "second question")
+                listed = store.list_conversations()
+                self.assertEqual(listed[0]["id"], conversation_id)
+                self.assertEqual(listed[0]["title"], "first question")
+
+            with ConversationStore(path) as reopened:
+                history = reopened.load_messages(conversation_id)
+                self.assertEqual(
+                    [item["role"] for item in history],
+                    ["user", "assistant", "user"],
+                )
+                self.assertEqual(history[-1]["content"], "second question")
+
+    def test_history_limit_returns_the_newest_messages(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with ConversationStore(Path(folder) / "memory.sqlite3") as store:
+                conversation_id = store.create_conversation()
+                for index in range(5):
+                    role = "user" if index % 2 == 0 else "assistant"
+                    store.append_message(conversation_id, role, f"message {index}")
+                history = store.load_messages(conversation_id, limit=2)
+                self.assertEqual(
+                    [item["content"] for item in history],
+                    ["message 3", "message 4"],
+                )
+
+    def test_delete_conversation_removes_its_messages(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with ConversationStore(Path(folder) / "memory.sqlite3") as store:
+                conversation_id = store.create_conversation()
+                store.append_message(conversation_id, "user", "delete me")
+                self.assertTrue(store.delete_conversation(conversation_id))
+                self.assertFalse(store.conversation_exists(conversation_id))
+                with self.assertRaises(KeyError):
+                    store.load_messages(conversation_id)
 
 
 class TokenizerTests(unittest.TestCase):

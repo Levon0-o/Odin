@@ -27,10 +27,10 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Resumable training through `--resume`.
 - JSON Lines experiment metrics.
 - Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
-- Incremental key/value caching, numerically tested against full-sequence forward passes.
 - Standalone held-out evaluation reporting cross-entropy, perplexity and bits per token.
 - Initial native C++ CPU kernels for matrix multiplication and numerically stable row-wise softmax.
 - Runtime personality loader and a prototype interactive chat CLI.
+- Optional local SQLite conversation history, enabled only with `--save-history`; no automatic cloud sync.
 - A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
 
@@ -124,24 +124,41 @@ python -m odin.chat
 
 Edit `personality/identity.md`, `personality/behavior.md`, or add `personality/instructions.md` to change the runtime system prompt. These files are inserted into the chat context; they do not update neural-network weights. Following those instructions reliably requires suitable pretraining and instruction fine-tuning, which ODIN has not completed yet.
 
+### Save and resume local chat history (opt-in)
+
+```powershell
+python -m odin.chat --save-history
+```
+
+ODIN saves conversation messages to `data/odin_memory.sqlite3` on this device. History is not saved unless `--save-history` is supplied.
+
+To resume a saved conversation, use its ID:
+
+```powershell
+python -m odin.chat --save-history --conversation-id 1
+```
+
+Use `/clear` to start a new conversation. The old saved conversation remains in the database. The storage layer also exposes a delete method for future history-management UI.
+
 By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
 
 ## Architecture
 
 ```text
 odin/
-  core/model.py       Transformer, attention, feed-forward blocks
+  core/model.py       Transformer, attention, KV cache, feed-forward blocks
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   data.py             compact token loading, dataset split and next-token batches
   evaluate.py          independent held-out evaluation
+  memory.py            opt-in local SQLite conversation storage
   metrics.py           JSON Lines experiment logging
   tokenizer.py        byte tokenizer, custom byte-BPE trainer, compact encoding, serialization
   tokenizer_train.py  BPE tokenizer training command
   native_backend.py   ctypes bridge to our optional native C++ library
   personality.py      runtime personality loader and bounded prompt builder
   train.py            training, evaluation, resume, checkpoint metadata
-  generate.py         checkpoint-bound tokenizer and autoregressive generation (KV cache)
+  generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
 native/
   odin_native.cpp     native float32 matrix multiplication and row softmax
@@ -162,7 +179,7 @@ tests/
 2. Extend the data pipeline to large corpora and deterministic streaming/sharded batches.
 3. Profile native kernels, add optimized operations, and investigate a CUDA implementation.
 4. Integrate custom kernels through validated custom-autograd functions where worthwhile.
-5. Pretrain on an adequate corpus, then instruction-tune; expand memory and controlled tool use only after the language model foundation is reliable.
+5. Pretrain on an adequate corpus, then instruction-tune; expand semantic memory and controlled tool use only after the language model foundation is reliable.
 
 ## Training data
 
