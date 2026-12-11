@@ -9,6 +9,8 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    env:
+      ODIN_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libodin_native.so
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -16,6 +18,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+      - name: Build ODIN native CPU backend
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native --config Release
       - name: Install project
         run: |
           python -m pip install --upgrade pip

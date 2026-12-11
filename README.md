@@ -25,8 +25,10 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Atomic checkpoints with optimizer state, RNG state, model configuration, and dataset/tokenizer fingerprints.
 - Resumable training through `--resume`.
 - JSON Lines experiment metrics.
-- Checkpoint-bound tokenizer metadata, so generation uses the exact vocabulary used during training.
-- Unit tests for tokenizer, data batching, model shapes, gradients, causal masking, persistence, and metrics.
+- Checkpoint-bound tokenizer metadata, so generation uses exactly the vocabulary used during training.
+- Initial native C++ CPU kernels for matrix multiplication and stable row-wise softmax.
+- CI builds the native library and checks its numerical parity against PyTorch.
+- Unit tests for tokenizer, data batching, model shapes, gradients, causal masking, persistence, metrics, and native operations.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant.
 
@@ -34,6 +36,7 @@ The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipel
 
 - Python 3.12 recommended
 - PyTorch 2.2 or newer
+- CMake 3.18+ and a C++17 compiler for the optional native backend
 - Windows 10/11, Linux, or macOS
 
 Install the PyTorch build suitable for your hardware from the [official PyTorch selector](https://pytorch.org/get-started/locally/).
@@ -46,6 +49,18 @@ py -3.12 -m venv .venv
 python -m pip install --upgrade pip
 pip install -e .
 ```
+
+### Build the custom C++ CPU backend (optional)
+
+Install CMake and Visual Studio Build Tools with the C++ workload, then run:
+
+```powershell
+cmake -S native -B build/native
+cmake --build build/native --config Release
+$env:ODIN_NATIVE_LIBRARY = (Resolve-Path .\build\native\Release\odin_native.dll).Path
+```
+
+See `native/README.md` for Linux instructions and operation details. The current native backend is a correctness-first CPU reference, not a GPU accelerator and not yet integrated into autograd or Transformer training.
 
 ### Run tests
 
@@ -75,13 +90,6 @@ python -m odin.train --steps 600 --resume
 
 Resume requires the same model configuration, tokenizer, training dataset contents, batch size, learning rate, weight decay, gradient clipping, validation split, and seed. The target `--steps` value is the total desired step count, not the number of additional steps.
 
-### Select a device
-
-```powershell
-python -m odin.train --steps 300 --device cpu
-python -m odin.train --steps 300 --device cuda
-```
-
 ### Generate text
 
 ```powershell
@@ -100,8 +108,12 @@ odin/
   metrics.py           JSON Lines experiment logging
   tokenizer.py        byte tokenizer, custom byte-BPE trainer, serialization
   tokenizer_train.py  BPE tokenizer training command
+  native_backend.py   ctypes bridge to our optional native C++ library
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
+native/
+  odin_native.cpp     native float32 matrix multiplication and row softmax
+  CMakeLists.txt      C++17 shared-library build
 config/
   model.json
   training.json
@@ -116,8 +128,9 @@ tests/
 
 1. Establish passing tests and meaningful baselines on a properly licensed text corpus.
 2. Improve data ingestion, manifests, provenance checks, and scalable preprocessing.
-3. Implement a small C++ tensor backend and compare its outputs and gradients against PyTorch.
-4. Add instruction tuning, memory, and controlled tool use only after the language model foundation is reliable.
+3. Profile native kernels, add optimized operations, and investigate a CUDA implementation.
+4. Integrate custom kernels through validated custom-autograd functions where worthwhile.
+5. Add instruction tuning, memory, and controlled tool use only after the language model foundation is reliable.
 
 ## Training data
 

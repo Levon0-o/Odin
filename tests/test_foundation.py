@@ -10,6 +10,8 @@ from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.data import get_batch, split_token_data
 from odin.metrics import append_metric
+from odin.native_backend import matmul as native_matmul
+from odin.native_backend import native_available, softmax_rows as native_softmax_rows
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, tokenizer_from_dict
 
 
@@ -117,6 +119,20 @@ class PersistenceTests(unittest.TestCase):
             append_metric(path, {"step": 10, "validation_loss": 1.8})
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual([row["step"] for row in rows], [5, 10])
+
+
+@unittest.skipUnless(native_available(), "ODIN native C++ backend is not built.")
+class NativeBackendTests(unittest.TestCase):
+    def test_matmul_matches_pytorch(self):
+        left = torch.tensor([[1.0, 2.0, 3.0], [-1.0, 0.5, 4.0]])
+        right = torch.tensor([[2.0, 1.0], [0.0, -3.0], [4.0, 2.0]])
+        expected = left @ right
+        torch.testing.assert_close(native_matmul(left, right), expected)
+
+    def test_softmax_matches_pytorch(self):
+        values = torch.tensor([[1000.0, 1001.0, 999.0], [-3.0, 0.0, 4.0]])
+        expected = torch.softmax(values, dim=-1)
+        torch.testing.assert_close(native_softmax_rows(values), expected, atol=1e-6, rtol=1e-6)
 
 
 if __name__ == "__main__":
