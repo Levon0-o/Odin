@@ -1,10 +1,15 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 
+from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.data import get_batch, split_token_data
+from odin.metrics import append_metric
 from odin.tokenizer import ByteTokenizer
 
 
@@ -80,6 +85,26 @@ class ModelTests(unittest.TestCase):
         tokens = torch.zeros((1, self.cfg.context_length + 1), dtype=torch.long)
         with self.assertRaises(ValueError):
             self.model(tokens)
+
+
+class PersistenceTests(unittest.TestCase):
+    def test_checkpoint_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "nested" / "state.pt"
+            payload = {"step": 17, "tensor": torch.arange(4), "label": "odin"}
+            save_checkpoint(path, payload)
+            loaded = load_checkpoint(path)
+            self.assertEqual(loaded["step"], 17)
+            self.assertEqual(loaded["label"], "odin")
+            self.assertTrue(torch.equal(loaded["tensor"], payload["tensor"]))
+
+    def test_metrics_append_as_json_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "logs" / "metrics.jsonl"
+            append_metric(path, {"step": 5, "validation_loss": 2.3})
+            append_metric(path, {"step": 10, "validation_loss": 1.8})
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([row["step"] for row in rows], [5, 10])
 
 
 if __name__ == "__main__":
