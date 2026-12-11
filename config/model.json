@@ -1,0 +1,8 @@
+{
+  "vocab_size": 256,
+  "context_length": 128,
+  "d_model": 128,
+  "n_heads": 4,
+  "n_layers": 4,
+  "dropout": 0.1
+}

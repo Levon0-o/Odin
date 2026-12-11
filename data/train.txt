@@ -1,0 +1,9 @@
+ODIN is an experimental language model built from first principles.
+A language model learns patterns from examples of text.
+The model predicts the next byte based on the bytes that came before it.
+Training adjusts numerical parameters to reduce prediction error.
+A transformer uses attention to combine information from earlier positions.
+Software should be tested carefully and errors should be reported honestly.
+A good engineering project is modular, measurable, and reproducible.
+This small corpus is only for checking that the training pipeline runs.
+It does not contain enough information to create a useful assistant.
