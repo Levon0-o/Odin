@@ -17,7 +17,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 
 - Byte-level UTF-8 tokenizer (256 token IDs).
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
-- Compact byte/uint32 token buffers to avoid one Python integer object per token during model data loading.
+- File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
 - Decoder-only Transformer with causal self-attention and incremental KV-cached generation.
 - Random parameter initialization.
 - Next-token training objective with AdamW.

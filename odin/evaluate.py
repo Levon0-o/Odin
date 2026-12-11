@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import math
 from pathlib import Path
 
@@ -8,7 +7,8 @@ import torch
 from odin.checkpoint import load_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
-from odin.data import _encode_compact_tensor
+from odin.data import load_token_data
+from odin.hashes import sha256_file
 from odin.tokenizer import ByteTokenizer, tokenizer_from_dict
 
 
@@ -74,9 +74,7 @@ def main():
     tokenizer_data = checkpoint.get("tokenizer")
     tokenizer = tokenizer_from_dict(tokenizer_data) if tokenizer_data else ByteTokenizer()
 
-    raw = data_path.read_bytes()
-    text = raw.decode("utf-8")
-    tokens = _encode_compact_tensor(text, tokenizer)
+    tokens, raw_bytes = load_token_data(data_path, tokenizer)
     if len(tokens) < 2:
         parser.error("Held-out text must contain at least two tokens.")
 
@@ -86,7 +84,7 @@ def main():
 
     print(f"ODIN checkpoint: {checkpoint_path}")
     print(f"Evaluation file: {data_path}")
-    print(f"Evaluation SHA-256: {hashlib.sha256(raw).hexdigest()}")
+    print(f"Evaluation SHA-256: {sha256_file(data_path)}\nEvaluation file bytes: {raw_bytes:,}")
     print(f"Device: {device}")
     print(f"Tokenizer: {type(tokenizer).__name__} ({tokenizer.vocab_size} tokens)")
     print(f"Tokens: {results['tokens']:,}")

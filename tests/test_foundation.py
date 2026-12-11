@@ -9,7 +9,7 @@ from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.corpus import build_corpus
-from odin.data import get_batch, load_and_split_data, split_token_data
+from odin.data import get_batch, load_and_split_data, load_token_data, split_token_data
 from odin.evaluate import evaluate_tokens
 from odin.memory import ConversationStore
 from odin.metrics import append_metric
@@ -96,6 +96,7 @@ class TokenizerTests(unittest.TestCase):
             self.assertEqual(train.dtype, torch.uint8)
             self.assertEqual(validation.dtype, torch.uint8)
             self.assertEqual(info["storage_dtype"], "torch.uint8")
+            self.assertEqual(info["storage_mode"], "memory_mapped")
             x, y = get_batch(train, 2, 8, "cpu")
             self.assertEqual(x.dtype, torch.long)
             self.assertEqual(y.dtype, torch.long)
@@ -115,6 +116,16 @@ class DataTests(unittest.TestCase):
         self.assertLess(train[-1].item(), validation[0].item())
         self.assertGreaterEqual(len(train), 11)
         self.assertGreaterEqual(len(validation), 11)
+
+    def test_byte_token_data_is_read_from_file_backed_storage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "corpus.txt"
+            raw = ("A memory-mapped ODIN dataset. " * 20).encode("utf-8")
+            path.write_bytes(raw)
+            tokens, raw_bytes = load_token_data(path, ByteTokenizer())
+            self.assertEqual(raw_bytes, len(raw))
+            self.assertEqual(tokens.dtype, torch.uint8)
+            self.assertEqual(tokens.tolist(), list(raw))
 
     def test_batches_are_shifted_by_one(self):
         tokens = torch.arange(30)

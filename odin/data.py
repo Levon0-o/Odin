@@ -38,23 +38,42 @@ def _encode_compact_tensor(text, tokenizer):
     return torch.tensor(encoded, dtype=torch.int32)
 
 
-def load_and_split_data(path, tokenizer, context_length, validation_fraction=0.1):
+def load_token_data(path, tokenizer):
+    """Load a token stream; byte-level data is memory-mapped to minimize RAM use."""
     source = Path(path)
-    raw_bytes = source.read_bytes()
-    text = raw_bytes.decode("utf-8")
-    if not text:
+    raw_bytes = source.stat().st_size
+    if raw_bytes == 0:
         raise ValueError(f"Training text is empty: {source}")
 
+    if isinstance(tokenizer, ByteTokenizer):
+        tokens = torch.from_file(
+            str(source),
+            shared=False,
+            size=raw_bytes,
+            dtype=torch.uint8,
+        )
+        return tokens, raw_bytes
+
+    text = source.read_text(encoding="utf-8")
     tokens = _encode_compact_tensor(text, tokenizer)
+    if len(tokens) == 0:
+        raise ValueError(f"Training text is empty after tokenization: {source}")
+    return tokens, raw_bytes
+
+
+def load_and_split_data(path, tokenizer, context_length, validation_fraction=0.1):
+    source = Path(path)
+    tokens, raw_bytes = load_token_data(source, tokenizer)
     train_data, val_data = split_token_data(tokens, context_length, validation_fraction)
     info = {
         "path": str(source),
-        "raw_bytes": len(raw_bytes),
+        "raw_bytes": raw_bytes,
         "total_tokens": len(tokens),
         "train_tokens": len(train_data),
         "validation_tokens": len(val_data),
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "storage_dtype": str(tokens.dtype),
+        "storage_mode": "memory_mapped" if isinstance(tokenizer, ByteTokenizer) else "compact_buffer",
         "validation_fraction": validation_fraction,
     }
     return train_data, val_data, info

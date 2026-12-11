@@ -13,6 +13,7 @@ from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
+from odin.hashes import sha256_file
 from odin.metrics import append_metric
 from odin.tokenizer import load_tokenizer
 
@@ -121,7 +122,7 @@ def main():
         cfg.context_length,
         training_config.get("validation_fraction", 0.1),
     )
-    dataset_info["sha256"] = hashlib.sha256(Path(args.data).read_bytes()).hexdigest()
+    dataset_info["sha256"] = sha256_file(args.data)
     dataset_info["tokenizer_sha256"] = tokenizer_fingerprint
 
     provenance_path = Path(args.data).with_suffix(Path(args.data).suffix + ".manifest.json")
