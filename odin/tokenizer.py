@@ -56,7 +56,8 @@ class ByteBPETokenizer:
         if min_frequency < 2:
             raise ValueError("min_frequency must be at least 2.")
 
-        tokens = array("I", text.encode("utf-8"))
+        tokens = array("I")
+        tokens.extend(text.encode("utf-8"))
         merges = []
 
         while len(merges) + cls.base_vocab_size < vocab_size and len(tokens) > 1:
@@ -90,7 +91,8 @@ class ByteBPETokenizer:
 
     def encode_compact(self, text):
         """Encode tokens into a compact uint32 buffer rather than Python int objects."""
-        tokens = array("I", text.encode("utf-8"))
+        tokens = array("I")
+        tokens.extend(text.encode("utf-8"))
         for index, (left, right) in enumerate(self.merges):
             merged_id = self.base_vocab_size + index
             merged = array("I")
