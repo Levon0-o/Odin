@@ -164,6 +164,14 @@ class ModelTests(unittest.TestCase):
         )
         self.model = OdinModel(self.cfg)
 
+    def test_model_config_rejects_non_divisible_attention_width(self):
+        with self.assertRaises(ValueError):
+            ModelConfig(vocab_size=32, context_length=8, d_model=15, n_heads=4, n_layers=2)
+
+    def test_model_config_rejects_invalid_dropout(self):
+        with self.assertRaises(ValueError):
+            ModelConfig(dropout=1.0)
+
     def test_forward_shape_and_loss(self):
         tokens = torch.randint(0, self.cfg.vocab_size, (2, 8))
         logits, loss = self.model(tokens, tokens)

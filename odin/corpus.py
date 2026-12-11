@@ -21,6 +21,38 @@ def _write_text_atomic(path, content):
     temporary.replace(destination)
 
 
+def _write_corpus_atomic(destination, root, documents):
+    """Stream unique source documents into the corpus without joining all text in RAM."""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    digest = hashlib.sha256()
+    output_bytes = 0
+
+    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+        for index, document in enumerate(documents):
+            if index:
+                separator = "\n\n"
+                stream.write(separator)
+                encoded_separator = separator.encode("utf-8")
+                digest.update(encoded_separator)
+                output_bytes += len(encoded_separator)
+
+            source_path = (root / document["path"]).resolve()
+            normalized = normalize_document(source_path.read_text(encoding="utf-8"))
+            encoded = normalized.encode("utf-8")
+            stream.write(normalized)
+            digest.update(encoded)
+            output_bytes += len(encoded)
+
+        stream.write("\n")
+        digest.update(b"\n")
+        output_bytes += 1
+
+    temporary.replace(destination)
+    return digest.hexdigest(), output_bytes
+
+
 def build_corpus(source_root, source_manifest, output_path):
     """Build a deduplicated text corpus from explicitly declared permitted sources."""
     root = Path(source_root).resolve()
@@ -95,20 +127,15 @@ def build_corpus(source_root, source_manifest, output_path):
     if not documents:
         raise ValueError("No unique documents were available to build the corpus.")
 
-    corpus_text = "\n\n".join(
-        normalize_document((root / document["path"]).read_text(encoding="utf-8"))
-        for document in documents
-    ) + "\n"
-    corpus_bytes = corpus_text.encode("utf-8")
-
+    output_hash, output_bytes = _write_corpus_atomic(destination, root, documents)
     metadata = {
         "format_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source_manifest": manifest_label,
         "source_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
         "output_path": output_label,
-        "output_sha256": hashlib.sha256(corpus_bytes).hexdigest(),
-        "output_bytes": len(corpus_bytes),
+        "output_sha256": output_hash,
+        "output_bytes": output_bytes,
         "document_count": len(documents),
         "duplicate_count": len(duplicates),
         "documents": documents,
@@ -119,7 +146,6 @@ def build_corpus(source_root, source_manifest, output_path):
         ),
     }
 
-    _write_text_atomic(destination, corpus_text)
     sidecar = destination.with_suffix(destination.suffix + ".manifest.json")
     _write_text_atomic(sidecar, json.dumps(metadata, ensure_ascii=False, indent=2))
     return metadata
