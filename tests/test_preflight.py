@@ -49,6 +49,13 @@ class TrainingPreflightTests(unittest.TestCase):
         self.assertIn("activations, logits", rendered)
         self.assertIn("Minimum persistent FP32 training-state memory", rendered)
 
+    def test_high_dataset_repetition_is_flagged(self):
+        report = build_preflight_report(
+            self.config, batch_size=8, grad_accum_steps=2,
+            target_steps=100, train_tokens=100, validation_tokens=20,
+        )
+        self.assertIn("severe overfitting", format_preflight_report(report))
+
     def test_invalid_workload_is_rejected(self):
         with self.assertRaises(ValueError):
             build_preflight_report(self.config, 0, 1, 10, 100, 20)
