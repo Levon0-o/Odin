@@ -14,7 +14,7 @@ ROLE_PREFIXES = {
     "user": "USER:\n",
     "assistant": "ASSISTANT:\n",
 }
-ASSISTANT_SUFFIX = "\n"
+ASSISTANT_END_MARKER = "<|assistant_end|>"
 
 
 def _normalize_content(value, line_number, message_index):
@@ -109,7 +109,14 @@ def _append_segment(token_ids, target_mask, tokenizer, role, content, supervise)
     """Encode prefix/body separately so chat inference can use identical boundaries."""
     prefix = tokenizer.encode(ROLE_PREFIXES[role])
     body = tokenizer.encode(content)
-    suffix = tokenizer.encode(ASSISTANT_SUFFIX if role == "assistant" else "\n")
+    if supervise:
+        suffix = (
+            tokenizer.encode("\n")
+            + tokenizer.encode(ASSISTANT_END_MARKER)
+            + tokenizer.encode("\n")
+        )
+    else:
+        suffix = tokenizer.encode("\n")
 
     token_ids.extend(prefix)
     target_mask.extend([0] * len(prefix))
