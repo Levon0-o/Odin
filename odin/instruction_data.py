@@ -1,0 +1,279 @@
+"""Validated conversation datasets for assistant-only instruction fine-tuning."""
+
+import hashlib
+import json
+import random
+import unicodedata
+from array import array
+from pathlib import Path
+
+import torch
+
+
+ROLE_PREFIXES = {
+    "system": "SYSTEM:\\n",
+    "user": "USER:\\n",
+    "assistant": "ASSISTANT:\\n",
+}
+ASSISTANT_SUFFIX = "\\n"
+
+
+def _normalize_content(value, line_number, message_index):
+    if not isinstance(value, str):
+        raise ValueError(
+            f"Line {line_number}, message {message_index}: content must be a string."
+        )
+    normalized = unicodedata.normalize("NFC", value.replace("\\r\\n", "\\n").replace("\\r", "\\n").replace("\\x00", "")).strip()
+    if not normalized:
+        raise ValueError(
+            f"Line {line_number}, message {message_index}: content cannot be empty."
+        )
+    return normalized
+
+
+def validate_instruction_record(record, line_number):
+    """Validate one instruction example, including its source-use declaration."""
+    if not isinstance(record, dict):
+        raise ValueError(f"Line {line_number}: each JSONL record must be an object.")
+
+    example_id = record.get("id")
+    if not isinstance(example_id, str) or not example_id.strip():
+        raise ValueError(f"Line {line_number}: 'id' must be a non-empty string.")
+    source = record.get("source")
+    license_name = record.get("license")
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError(f"Line {line_number}: 'source' must be a non-empty string.")
+    if not isinstance(license_name, str) or not license_name.strip():
+        raise ValueError(f"Line {line_number}: 'license' must be a non-empty string.")
+    if record.get("use_allowed") is not True:
+        raise ValueError(
+            f"Line {line_number}, example {example_id!r}: set 'use_allowed' to true "
+            "only after checking the source licence and terms for training use."
+        )
+
+    messages = record.get("messages")
+    if not isinstance(messages, list) or len(messages) < 2:
+        raise ValueError(
+            f"Line {line_number}, example {example_id!r}: 'messages' needs at least "
+            "one user and one assistant message."
+        )
+
+    normalized_messages = []
+    conversation = messages
+    if messages[0].get("role") == "system" if isinstance(messages[0], dict) else False:
+        conversation = messages[1:]
+        if not conversation:
+            raise ValueError(f"Line {line_number}: system message must be followed by a conversation.")
+
+    expected_role = "user"
+    assistant_count = 0
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            raise ValueError(f"Line {line_number}, message {index}: message must be an object.")
+        role = message.get("role")
+        if index == 0 and role == "system":
+            normalized_messages.append({
+                "role": "system",
+                "content": _normalize_content(message.get("content"), line_number, index),
+            })
+            continue
+        if role not in ("user", "assistant"):
+            raise ValueError(
+                f"Line {line_number}, message {index}: role must be 'user' or 'assistant' "
+                "(one optional system message is allowed at the beginning)."
+            )
+        if role != expected_role:
+            raise ValueError(
+                f"Line {line_number}, message {index}: expected {expected_role!r}, got {role!r}."
+            )
+        normalized_messages.append({
+            "role": role,
+            "content": _normalize_content(message.get("content"), line_number, index),
+        })
+        if role == "assistant":
+            assistant_count += 1
+            expected_role = "user"
+        else:
+            expected_role = "assistant"
+
+    if assistant_count < 1 or normalized_messages[-1]["role"] != "assistant":
+        raise ValueError(
+            f"Line {line_number}, example {example_id!r}: conversation must end with an assistant response."
+        )
+
+    return {
+        "id": example_id.strip(),
+        "source": source.strip(),
+        "license": license_name.strip(),
+        "messages": normalized_messages,
+    }
+
+
+def _append_segment(token_ids, target_mask, tokenizer, role, content, supervise):
+    """Encode prefix/body separately so chat inference can use identical boundaries."""
+    prefix = tokenizer.encode(ROLE_PREFIXES[role])
+    body = tokenizer.encode(content)
+    suffix = tokenizer.encode(ASSISTANT_SUFFIX if role == "assistant" else "\\n")
+
+    token_ids.extend(prefix)
+    target_mask.extend([0] * len(prefix))
+    token_ids.extend(body)
+    target_mask.extend([1 if supervise else 0] * len(body))
+    token_ids.extend(suffix)
+    target_mask.extend([1 if supervise else 0] * len(suffix))
+
+
+def _valid_window_starts(target_mask, context_length):
+    """Find input windows that contain at least one supervised next-token target."""
+    if len(target_mask) < context_length + 1:
+        return torch.empty(0, dtype=torch.long)
+
+    mask = torch.frombuffer(target_mask, dtype=torch.uint8)
+    target_positions = mask[1:].to(torch.int32)
+    prefix = torch.cat((
+        torch.zeros(1, dtype=torch.int32),
+        torch.cumsum(target_positions, dim=0),
+    ))
+    counts = prefix[context_length:] - prefix[:-context_length]
+    return torch.nonzero(counts > 0, as_tuple=False).flatten()
+
+
+def load_instruction_dataset(
+    path,
+    tokenizer,
+    context_length,
+    validation_fraction=0.1,
+    seed=42,
+):
+    """Load JSONL conversations, split by example ID, and mask all non-assistant targets.
+
+    JSONL records require id, source, license, use_allowed=true and messages.
+    The licence declaration is recorded, not independently verified.
+    """
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError("validation_fraction must be between 0 and 1.")
+    if context_length < 1:
+        raise ValueError("context_length must be positive.")
+
+    source_path = Path(path)
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Instruction dataset not found: {source_path}")
+
+    train_tokens, train_mask = array("I"), bytearray()
+    validation_tokens, validation_mask = array("I"), bytearray()
+    seen_ids = set()
+    source_counts = {}
+    example_counts = {"train": 0, "validation": 0}
+    line_count = 0
+
+    with source_path.open("r", encoding="utf-8") as stream:
+        for line_number, raw_line in enumerate(stream, start=1):
+            if not raw_line.strip():
+                continue
+            line_count += 1
+            try:
+                raw_record = json.loads(raw_line)
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    f"Line {line_number}: invalid JSON ({error.msg})."
+                ) from error
+
+            record = validate_instruction_record(raw_record, line_number)
+            if record["id"] in seen_ids:
+                raise ValueError(f"Line {line_number}: duplicate example id {record['id']!r}.")
+            seen_ids.add(record["id"])
+
+            split_key = hashlib.sha256(
+                f"{seed}:{record['id']}".encode("utf-8")
+            ).digest()
+            is_validation = int.from_bytes(split_key[:8], "big") / (2 ** 64) < validation_fraction
+            tokens = validation_tokens if is_validation else train_tokens
+            mask = validation_mask if is_validation else train_mask
+            split_name = "validation" if is_validation else "train"
+
+            for message in record["messages"]:
+                _append_segment(
+                    tokens,
+                    mask,
+                    tokenizer,
+                    message["role"],
+                    message["content"],
+                    supervise=message["role"] == "assistant",
+                )
+            separator = tokenizer.encode("\\n")
+            tokens.extend(separator)
+            mask.extend([0] * len(separator))
+
+            example_counts[split_name] += 1
+            key = f"{record['source']} | {record['license']}"
+            source_counts[key] = source_counts.get(key, 0) + 1
+
+    if line_count == 0:
+        raise ValueError(f"Instruction dataset is empty: {source_path}")
+
+    train_tensor = torch.frombuffer(train_tokens, dtype=torch.int32)
+    train_mask_tensor = torch.frombuffer(train_mask, dtype=torch.uint8)
+    validation_tensor = torch.frombuffer(validation_tokens, dtype=torch.int32)
+    validation_mask_tensor = torch.frombuffer(validation_mask, dtype=torch.uint8)
+
+    train_starts = _valid_window_starts(train_mask, context_length)
+    validation_starts = _valid_window_starts(validation_mask, context_length)
+    if train_starts.numel() == 0:
+        raise ValueError(
+            "Instruction dataset has no train windows containing an assistant target. "
+            "Add more examples or reduce context_length."
+        )
+    if validation_starts.numel() == 0:
+        raise ValueError(
+            "Instruction dataset has no validation windows containing an assistant target. "
+            "Add more examples or adjust validation_fraction/context_length."
+        )
+
+    metadata = {
+        "path": str(source_path),
+        "format": "instruction_jsonl_v1",
+        "raw_bytes": source_path.stat().st_size,
+        "record_count": line_count,
+        "train_examples": example_counts["train"],
+        "validation_examples": example_counts["validation"],
+        "total_tokens": len(train_tensor) + len(validation_tensor),
+        "train_tokens": len(train_tensor),
+        "validation_tokens": len(validation_tensor),
+        "train_assistant_target_tokens": int(train_mask_tensor.sum().item()),
+        "validation_assistant_target_tokens": int(validation_mask_tensor.sum().item()),
+        "train_windows": int(train_starts.numel()),
+        "validation_windows": int(validation_starts.numel()),
+        "tokenizer_vocab_size": tokenizer.vocab_size,
+        "validation_fraction": validation_fraction,
+        "split_method": "sha256(seed, example_id)",
+        "source_counts": source_counts,
+        "licence_notice": (
+            "Source and licence declarations are user supplied; ODIN does not "
+            "independently verify training permissions."
+        ),
+    }
+    return (
+        train_tensor, train_mask_tensor, train_starts,
+        validation_tensor, validation_mask_tensor, validation_starts,
+        metadata,
+    )
+
+
+def get_instruction_batch(data, target_mask, valid_starts, batch_size, context_length, device):
+    """Sample sequences with at least one supervised target and return its loss mask."""
+    if valid_starts.numel() == 0:
+        raise ValueError("No valid instruction windows are available.")
+    choices = torch.randint(0, valid_starts.numel(), (batch_size,))
+    starts = valid_starts[choices]
+    offsets = torch.arange(context_length)
+    indices = starts.unsqueeze(1) + offsets.unsqueeze(0)
+    x = data[indices]
+    y = data[indices + 1]
+    loss_mask = target_mask[indices + 1].to(dtype=torch.bool)
+    if not torch.all(loss_mask.any(dim=1)):
+        raise RuntimeError("Instruction sampler selected a window without assistant targets.")
+    return (
+        x.to(device=device, dtype=torch.long),
+        y.to(device=device, dtype=torch.long),
+        loss_mask.to(device=device),
+    )
