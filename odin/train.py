@@ -242,6 +242,13 @@ def main():
         validation_tokens=len(val_data),
     )
     print(format_preflight_report(preflight_report))
+    if train_target_mask is not None:
+        print(
+            "Assistant-only targets: "
+            f"train={dataset_info['train_assistant_target_tokens']:,}, "
+            f"validation={dataset_info['validation_assistant_target_tokens']:,}"
+        )
+        print("Loss is calculated only on assistant response tokens.")
     if device == "cuda":
         try:
             free_bytes, total_bytes = torch.cuda.mem_get_info()
