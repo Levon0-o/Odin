@@ -65,39 +65,58 @@ def load_personality(directory="personality", mode=None):
 
 
 def build_chat_prompt(tokenizer, personality, messages, context_length):
-    """Build a bounded prompt, preserving the system prefix and newest messages."""
+    """Build a bounded prompt, reserving room for the newest message and answer prefix."""
     if context_length < 8:
         raise ValueError("context_length must be at least 8.")
 
     system_ids = (
-        tokenizer.encode("SYSTEM:\\n")
+        tokenizer.encode("SYSTEM:\n")
         + tokenizer.encode(personality.strip())
-        + tokenizer.encode("\\n")
+        + tokenizer.encode("\n")
     )
-    assistant_suffix = tokenizer.encode("ASSISTANT:\\n")
-    system_budget = min(max(8, context_length // 2), (context_length * 2) // 3)
-    if len(system_ids) > system_budget:
-        system_ids = system_ids[:system_budget]
+    assistant_suffix = tokenizer.encode("ASSISTANT:\n")
+    if len(assistant_suffix) >= context_length:
+        raise ValueError("Context length is too small for the assistant prefix.")
 
-    available = context_length - len(system_ids) - len(assistant_suffix)
-    if available < 1:
-        raise ValueError("Context length is too small for the system prompt.")
-
-    selected = []
-    for message in reversed(messages):
+    segments = []
+    for message in messages:
         role = message.get("role")
         if role not in ("user", "assistant"):
             raise ValueError(f"Unsupported conversation role: {role}")
         segment = (
-            tokenizer.encode(f"{role.upper()}:\\n")
+            tokenizer.encode(f"{role.upper()}:\n")
             + tokenizer.encode(message.get("content", "").strip())
-            + tokenizer.encode("\\n")
+            + tokenizer.encode("\n")
         )
+        segments.append(segment)
+
+    preferred_system_budget = min(
+        max(8, context_length // 2),
+        (context_length * 2) // 3,
+    )
+    if segments:
+        max_latest_budget = context_length - len(assistant_suffix)
+        if len(segments[-1]) > max_latest_budget:
+            segments[-1] = segments[-1][:max_latest_budget]
+        system_budget = min(
+            preferred_system_budget,
+            context_length - len(assistant_suffix) - len(segments[-1]),
+        )
+    else:
+        system_budget = min(
+            preferred_system_budget,
+            context_length - len(assistant_suffix),
+        )
+    system_ids = system_ids[:max(0, system_budget)]
+
+    available = context_length - len(system_ids) - len(assistant_suffix)
+    selected = []
+    for segment in reversed(segments):
         if len(segment) <= available:
             selected.append(segment)
             available -= len(segment)
             continue
-        if not selected:
+        if not selected and available > 0:
             selected.append(segment[:available])
             available = 0
         break
@@ -107,7 +126,6 @@ def build_chat_prompt(tokenizer, personality, messages, context_length):
         prompt.extend(segment)
     prompt.extend(assistant_suffix)
     return prompt[-context_length:]
-
 
 def extract_generated_tokens(full_sequence, prompt_length):
     """Return only the newly generated token IDs."""
