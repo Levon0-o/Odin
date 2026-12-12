@@ -33,7 +33,7 @@ class InstructionDatasetTests(unittest.TestCase):
             for index in range(20)
         ]
         self.path.write_text(
-            "".join(json.dumps(row) + "\\n" for row in self.records),
+            "".join(json.dumps(row) + "\n" for row in self.records),
             encoding="utf-8",
         )
 
@@ -58,7 +58,7 @@ class InstructionDatasetTests(unittest.TestCase):
     def test_validation_rejects_duplicate_ids(self):
         duplicate = [self.records[0], self.records[0]]
         self.path.write_text(
-            "".join(json.dumps(row) + "\\n" for row in duplicate),
+            "".join(json.dumps(row) + "\n" for row in duplicate),
             encoding="utf-8",
         )
         with self.assertRaisesRegex(ValueError, "duplicate example id"):
@@ -86,9 +86,9 @@ class InstructionDatasetTests(unittest.TestCase):
 
         # The role prefix is excluded from loss, while answer text is supervised.
         decoded = self.tokenizer.decode(train.tolist())
-        first_assistant = decoded.find("ASSISTANT:\\n")
+        first_assistant = decoded.find("ASSISTANT:\n")
         self.assertGreaterEqual(first_assistant, 0)
-        prefix_end = first_assistant + len("ASSISTANT:\\n")
+        prefix_end = first_assistant + len("ASSISTANT:\n")
         self.assertTrue(torch.all(train_mask[:prefix_end] == 0))
         self.assertTrue(torch.any(train_mask[prefix_end:].bool()))
 
@@ -108,7 +108,7 @@ class InstructionDatasetTests(unittest.TestCase):
 
     def test_requires_valid_supervised_windows_in_both_splits(self):
         self.path.write_text(
-            json.dumps(self.records[0]) + "\\n",
+            json.dumps(self.records[0]) + "\n",
             encoding="utf-8",
         )
         with self.assertRaisesRegex(ValueError, "validation windows"):
