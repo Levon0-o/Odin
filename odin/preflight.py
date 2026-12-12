@@ -93,7 +93,7 @@ def _format_mib(value: int) -> str:
 
 def format_preflight_report(report: PreflightReport) -> str:
     """Format the report without implying that the memory lower bound is a fit guarantee."""
-    return "\n".join((
+    lines = [
         "ODIN TRAINING PREFLIGHT",
         f"Parameters: {report.parameter_count:,}",
         (
@@ -121,4 +121,11 @@ def format_preflight_report(report: PreflightReport) -> str:
             "Memory figure excludes activations, logits, CUDA context, "
             "temporary workspaces and allocator overhead."
         ),
-    ))
+    ]
+    if report.equivalent_train_token_passes >= 100:
+        lines.append(
+            "WARNING: this run reuses the available training-token stream at least "
+            "100 times. Expect severe overfitting; this is not meaningful capability "
+            "training data."
+        )
+    return "\n".join(lines)
