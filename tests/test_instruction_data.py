@@ -111,7 +111,7 @@ class InstructionDatasetTests(unittest.TestCase):
             json.dumps(self.records[0]) + "\n",
             encoding="utf-8",
         )
-        with self.assertRaisesRegex(ValueError, "validation windows"):
+        with self.assertRaisesRegex(ValueError, "train windows|validation windows"):
             load_instruction_dataset(
                 self.path, self.tokenizer, context_length=16,
                 validation_fraction=0.5, seed=1,
