@@ -163,6 +163,7 @@ def load_instruction_dataset(
 
     train_tokens, train_mask = array("I"), bytearray()
     validation_tokens, validation_mask = array("I"), bytearray()
+    train_start_indices, validation_start_indices = [], []
     seen_ids = set()
     source_counts = {}
     example_counts = {"train": 0, "validation": 0}
@@ -191,7 +192,11 @@ def load_instruction_dataset(
             is_validation = int.from_bytes(split_key[:8], "big") / (2 ** 64) < validation_fraction
             tokens = validation_tokens if is_validation else train_tokens
             mask = validation_mask if is_validation else train_mask
+            start_indices = (
+                validation_start_indices if is_validation else train_start_indices
+            )
             split_name = "validation" if is_validation else "train"
+            example_token_start = len(tokens)
 
             for message in record["messages"]:
                 _append_segment(
@@ -205,6 +210,14 @@ def load_instruction_dataset(
             separator = tokenizer.encode("\n")
             tokens.extend(separator)
             mask.extend([0] * len(separator))
+
+            # Never create a sample whose input/target window crosses into another
+            # conversation, even though examples share one compact backing buffer.
+            example_mask = mask[example_token_start:]
+            local_starts = _valid_window_starts(example_mask, context_length)
+            start_indices.extend(
+                example_token_start + int(start) for start in local_starts.tolist()
+            )
 
             example_counts[split_name] += 1
             key = f"{record['source']} | {record['license']}"
@@ -230,8 +243,8 @@ def load_instruction_dataset(
         if validation_mask else torch.empty(0, dtype=torch.uint8)
     )
 
-    train_starts = _valid_window_starts(train_mask, context_length)
-    validation_starts = _valid_window_starts(validation_mask, context_length)
+    train_starts = torch.tensor(train_start_indices, dtype=torch.long)
+    validation_starts = torch.tensor(validation_start_indices, dtype=torch.long)
     if train_starts.numel() == 0:
         raise ValueError(
             "Instruction dataset has no train windows containing an assistant target. "
