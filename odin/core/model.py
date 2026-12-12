@@ -268,7 +268,10 @@ class OdinModel(nn.Module):
         return logits, presents
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens=100, temperature=1.0, top_k=40):
+    def generate(
+        self, idx, max_new_tokens=100, temperature=1.0, top_k=40,
+        stop_sequences=None,
+    ):
         if idx.ndim != 2 or idx.shape[1] < 1:
             raise ValueError("Generation prompt must have shape [batch, non-empty sequence].")
         if max_new_tokens < 0:
@@ -276,9 +279,22 @@ class OdinModel(nn.Module):
         if max_new_tokens == 0:
             return idx
 
+        normalized_stops = []
+        if stop_sequences is not None:
+            if idx.shape[0] != 1:
+                raise ValueError("Stop sequences currently require batch size 1.")
+            for sequence in stop_sequences:
+                normalized = tuple(int(token) for token in sequence)
+                if not normalized:
+                    raise ValueError("Stop sequences cannot be empty.")
+                if any(token < 0 or token >= self.cfg.vocab_size for token in normalized):
+                    raise ValueError("Stop sequence contains a token outside the vocabulary.")
+                normalized_stops.append(normalized)
+
         was_training = self.training
         self.eval()
         past_key_values = None
+        generated_tokens = []
 
         for _ in range(max_new_tokens):
             cache_is_full = (
@@ -307,6 +323,13 @@ class OdinModel(nn.Module):
             probabilities = F.softmax(next_logits, dim=-1)
             next_token = torch.multinomial(probabilities, num_samples=1)
             idx = torch.cat((idx, next_token), dim=1)
+            generated_tokens.append(int(next_token.item()))
+            if any(
+                len(generated_tokens) >= len(sequence)
+                and tuple(generated_tokens[-len(sequence):]) == sequence
+                for sequence in normalized_stops
+            ):
+                break
 
         self.train(was_training)
         return idx
