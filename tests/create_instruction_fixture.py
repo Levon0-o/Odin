@@ -10,7 +10,7 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     dataset = output_dir / "ci-instructions.jsonl"
-    with dataset.open("w", encoding="utf-8", newline="\\n") as stream:
+    with dataset.open("w", encoding="utf-8", newline="\n") as stream:
         for index in range(40):
             record = {
                 "id": f"ci-example-{index:03d}",
@@ -29,7 +29,7 @@ def main():
                     },
                 ],
             }
-            stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     model_config = {
         "vocab_size": 256,
