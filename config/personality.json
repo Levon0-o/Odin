@@ -1,0 +1,4 @@
+{
+  "default_mode": "operator",
+  "available_modes": ["assistant", "developer", "operator"]
+}
