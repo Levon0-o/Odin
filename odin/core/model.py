@@ -187,7 +187,10 @@ class OdinModel(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def _forward(self, idx, targets=None, past_key_values=None, use_cache=False):
+    def _forward(
+        self, idx, targets=None, loss_mask=None,
+        past_key_values=None, use_cache=False
+    ):
         if idx.ndim != 2:
             raise ValueError("Input token IDs must have shape [batch, sequence].")
 
@@ -229,14 +232,30 @@ class OdinModel(nn.Module):
         if targets is not None:
             if targets.shape != idx.shape:
                 raise ValueError("Target shape must match input token shape.")
-            loss = F.cross_entropy(
+            if loss_mask is not None and loss_mask.shape != idx.shape:
+                raise ValueError("Loss mask shape must match input token shape.")
+            token_losses = F.cross_entropy(
                 logits.reshape(-1, logits.size(-1)),
                 targets.reshape(-1),
+                reduction="none",
             )
+            if loss_mask is None:
+                loss = token_losses.mean()
+            else:
+                selected = loss_mask.reshape(-1).to(
+                    device=token_losses.device, dtype=torch.bool
+                )
+                if not torch.any(selected):
+                    raise ValueError("Loss mask must select at least one target token.")
+                loss = token_losses[selected].mean()
+        elif loss_mask is not None:
+            raise ValueError("A loss mask requires target token IDs.")
         return logits, loss, tuple(presents) if use_cache else None
 
-    def forward(self, idx, targets=None):
-        logits, loss, _ = self._forward(idx, targets=targets)
+    def forward(self, idx, targets=None, loss_mask=None):
+        logits, loss, _ = self._forward(
+            idx, targets=targets, loss_mask=loss_mask
+        )
         return logits, loss
 
     def forward_with_cache(self, idx, past_key_values=None):
