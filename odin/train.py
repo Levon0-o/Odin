@@ -53,6 +53,21 @@ def estimate_loss(
     return results
 
 
+def initialize_model_weights(model, checkpoint_path, device, cfg, tokenizer_data):
+    """Load ODIN weights for a new training stage while leaving optimizer state fresh."""
+    checkpoint = load_checkpoint(checkpoint_path, device)
+    if checkpoint.get("config") != cfg.__dict__:
+        raise ValueError(
+            "Initialization checkpoint model configuration differs from the current model."
+        )
+    if checkpoint.get("tokenizer") != tokenizer_data:
+        raise ValueError(
+            "Initialization checkpoint tokenizer differs from the current tokenizer."
+        )
+    model.load_state_dict(checkpoint["model"])
+    return checkpoint
+
+
 def _rng_state():
     return {
         "torch_cpu": torch.get_rng_state(),
@@ -107,7 +122,11 @@ def main():
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
-    parser.add_argument("--resume", action="store_true", help="Continue from --checkpoint.")
+    parser.add_argument("--resume", action="store_true", help="Continue this exact run from --checkpoint.")
+    parser.add_argument(
+        "--init-from", default=None,
+        help="Initialize model weights from another ODIN checkpoint with matching config/tokenizer; starts a fresh optimizer.",
+    )
     parser.add_argument("--metrics", default="runs/odin-0/metrics.jsonl")
     parser.add_argument("--save-interval", type=int, default=None)
     parser.add_argument(
@@ -117,6 +136,8 @@ def main():
     args = parser.parse_args()
     if args.dry_run and args.resume:
         parser.error("--dry-run cannot be combined with --resume.")
+    if args.resume and args.init_from:
+        parser.error("--resume and --init-from are mutually exclusive.")
 
     base_cfg = load_model_config(args.model_config)
     training_config = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
@@ -271,6 +292,17 @@ def main():
 
     model = OdinModel(cfg).to(device)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    if args.init_from:
+        try:
+            initialize_model_weights(
+                model, args.init_from, device, cfg, tokenizer_data
+            )
+        except (FileNotFoundError, ValueError) as error:
+            parser.error(str(error))
+        dataset_info["initialized_from_checkpoint"] = str(args.init_from)
+        dataset_info["initial_checkpoint_sha256"] = sha256_file(args.init_from)
+        print(f"Initialized ODIN weights from: {args.init_from}")
+        print("Optimizer state is new; this is a fresh fine-tuning stage.")
     optimizer = build_adamw_optimizer(
         model, learning_rate=learning_rate, weight_decay=weight_decay
     )
