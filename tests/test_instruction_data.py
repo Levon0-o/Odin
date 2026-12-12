@@ -47,6 +47,15 @@ class InstructionDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "use_allowed"):
             validate_instruction_record(record, 1)
 
+    def test_validation_rejects_reserved_assistant_end_marker(self):
+        record = dict(self.records[0])
+        record["messages"] = [
+            {"role": "user", "content": "Question?"},
+            {"role": "assistant", "content": f"Answer {ASSISTANT_END_MARKER} unfinished"},
+        ]
+        with self.assertRaisesRegex(ValueError, "reserved assistant end marker"):
+            validate_instruction_record(record, 1)
+
     def test_validation_rejects_bad_turn_order(self):
         record = dict(self.records[0])
         record["messages"] = [
