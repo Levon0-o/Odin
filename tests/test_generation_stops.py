@@ -30,6 +30,15 @@ class GenerationStopSequenceTests(unittest.TestCase):
             )
         self.assertEqual(output[0].tolist(), [1, 2, 7])
 
+    def test_batch_generation_still_works_without_stop_sequences(self):
+        prompt = torch.tensor([[1, 2], [3, 4]], dtype=torch.long)
+        sampled = torch.tensor([[7], [8]])
+        with patch("torch.multinomial", return_value=sampled):
+            output = self.model.generate(
+                prompt, max_new_tokens=1, top_k=None
+            )
+        self.assertEqual(tuple(output.shape), (2, 3))
+
     def test_stop_sequence_rejects_empty_or_out_of_range_ids(self):
         prompt = torch.tensor([[1, 2]], dtype=torch.long)
         with self.assertRaisesRegex(ValueError, "cannot be empty"):
