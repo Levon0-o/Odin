@@ -35,6 +35,8 @@ jobs:
       - name: Smoke-test tokenizer, training, resume, and generation
         run: |
           python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
+          python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --dry-run
+          test ! -e build/ci-odin.pt
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
           python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
           python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 and r['tokens_per_second'] > 0 and r['total_tokens_seen'] > 0 and r['mixed_precision'] is False for r in rows)"
