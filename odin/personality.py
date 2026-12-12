@@ -45,7 +45,7 @@ def load_personality(directory="personality", mode=None):
         content = profile_path.read_text(encoding="utf-8").strip()
         if content:
             # The selected mode comes first so prompt truncation retains it.
-            sections.append(f"[mode: {selected_mode}]\\n{content}")
+            sections.append(f"[mode: {selected_mode}]\n{content}")
     elif mode is not None or settings:
         raise FileNotFoundError(
             f"Personality profile not found for mode {selected_mode!r}: {profile_path}"
@@ -56,7 +56,7 @@ def load_personality(directory="personality", mode=None):
         if path.is_file():
             content = path.read_text(encoding="utf-8").strip()
             if content:
-                sections.append(f"[{filename}]\\n{content}")
+                sections.append(f"[{filename}]\n{content}")
     if not sections:
         raise FileNotFoundError(
             f"No personality files found in {root}. Add identity.md or behavior.md."
