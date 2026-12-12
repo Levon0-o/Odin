@@ -213,10 +213,22 @@ def load_instruction_dataset(
     if line_count == 0:
         raise ValueError(f"Instruction dataset is empty: {source_path}")
 
-    train_tensor = torch.frombuffer(train_tokens, dtype=torch.int32)
-    train_mask_tensor = torch.frombuffer(train_mask, dtype=torch.uint8)
-    validation_tensor = torch.frombuffer(validation_tokens, dtype=torch.int32)
-    validation_mask_tensor = torch.frombuffer(validation_mask, dtype=torch.uint8)
+    train_tensor = (
+        torch.frombuffer(train_tokens, dtype=torch.int32)
+        if train_tokens else torch.empty(0, dtype=torch.int32)
+    )
+    train_mask_tensor = (
+        torch.frombuffer(train_mask, dtype=torch.uint8)
+        if train_mask else torch.empty(0, dtype=torch.uint8)
+    )
+    validation_tensor = (
+        torch.frombuffer(validation_tokens, dtype=torch.int32)
+        if validation_tokens else torch.empty(0, dtype=torch.int32)
+    )
+    validation_mask_tensor = (
+        torch.frombuffer(validation_mask, dtype=torch.uint8)
+        if validation_mask else torch.empty(0, dtype=torch.uint8)
+    )
 
     train_starts = _valid_window_starts(train_mask, context_length)
     validation_starts = _valid_window_starts(validation_mask, context_length)
