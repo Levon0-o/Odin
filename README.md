@@ -122,25 +122,15 @@ python -m odin.train --data data/corpus.txt --steps 300
 
 ### Instruction fine-tuning
 
-ODIN accepts conversation data as JSON Lines when `--data-format instructions` is selected. Each line is one independent conversation record:
+ODIN accepts conversation data as JSON Lines when `--data-format instructions` is selected. Each line is one independent conversation record (one compact JSON object per line):
 
 ```json
-{
-  "id": "unique-example-id",
-  "source": "source title or URL",
-  "license": "exact licence and relevant terms",
-  "use_allowed": true,
-  "messages": [
-    {"role": "system", "content": "Optional task-specific instruction."},
-    {"role": "user", "content": "The user request."},
-    {"role": "assistant", "content": "The expected assistant response."}
-  ]
-}
+{"id":"unique-example-id","source":"source title or URL","license":"exact licence and relevant terms","use_allowed":true,"messages":[{"role":"system","content":"Optional task-specific instruction."},{"role":"user","content":"The user request."},{"role":"assistant","content":"The expected assistant response."}]}
 ```
 
 The optional system message must be first. Remaining messages must alternate user/assistant and end with an assistant response. Every record needs a unique ID, source, exact licence declaration and `use_allowed: true`; set that flag only after checking that training use is permitted. The validator records declarations but does not independently verify them. `data/instructions.example.jsonl` is a deliberately non-runnable template with `use_allowed: false`.
 
-Instruction training uses the same `SYSTEM:`, `USER:` and `ASSISTANT:` message boundaries as ODIN chat. Prompt tokens are used as context but excluded from the loss; only assistant response tokens (including the trailing separator) are supervised. Dataset splitting is deterministic by example ID, so a conversation cannot be split across train and validation.
+Instruction training uses the same `SYSTEM:`, `USER:` and `ASSISTANT:` message boundaries as ODIN chat. Prompt tokens are used as context but excluded from the loss; only assistant response tokens and the explicit `<|assistant_end|>` ending marker are supervised. Dataset splitting is deterministic by example ID, so a conversation cannot be split across train and validation. ODIN chat stops generation at that ending marker.
 
 Run a preflight without allocating the model:
 
@@ -148,13 +138,19 @@ Run a preflight without allocating the model:
 python -m odin.train --data data/instructions.jsonl --data-format instructions --dry-run
 ```
 
-Start instruction fine-tuning from an existing ODIN checkpoint or from random initialization:
+For a two-stage run, first pretrain on permitted raw text:
 
 ```powershell
-python -m odin.train --data data/instructions.jsonl --data-format instructions --steps 300 --checkpoint checkpoints/odin-instruct.pt
+python -m odin.train --data data/corpus.txt --steps 300 --checkpoint checkpoints/odin-pretrain.pt
 ```
 
-For a first assistant model, this stage follows broad next-token pretraining. It is not a substitute for pretraining on a sufficiently large, diverse text corpus.
+Then initialize instruction fine-tuning from that ODIN checkpoint. This loads only its model weights and starts a fresh optimizer; the model configuration and tokenizer must match:
+
+```powershell
+python -m odin.train --data data/instructions.jsonl --data-format instructions --init-from checkpoints/odin-pretrain.pt --steps 300 --checkpoint checkpoints/odin-instruct.pt
+```
+
+To fine-tune from random initialization instead, omit `--init-from`. Instruction fine-tuning is not a substitute for broad pretraining on a sufficiently large, diverse text corpus.
 
 ### Resume training
 
