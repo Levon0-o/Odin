@@ -323,13 +323,14 @@ class OdinModel(nn.Module):
             probabilities = F.softmax(next_logits, dim=-1)
             next_token = torch.multinomial(probabilities, num_samples=1)
             idx = torch.cat((idx, next_token), dim=1)
-            generated_tokens.append(int(next_token.item()))
-            if any(
-                len(generated_tokens) >= len(sequence)
-                and tuple(generated_tokens[-len(sequence):]) == sequence
-                for sequence in normalized_stops
-            ):
-                break
+            if normalized_stops:
+                generated_tokens.append(int(next_token.item()))
+                if any(
+                    len(generated_tokens) >= len(sequence)
+                    and tuple(generated_tokens[-len(sequence):]) == sequence
+                    for sequence in normalized_stops
+                ):
+                    break
 
         self.train(was_training)
         return idx
