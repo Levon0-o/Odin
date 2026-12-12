@@ -22,6 +22,7 @@ def run_chat(args, model, cfg, tokenizer, personality, store=None):
         conversation_id = store.create_conversation() if store else None
 
     print("ODIN — AUTONOMOUS SYSTEM")
+    print(f"Behaviour mode: {args.mode or 'configured default'}")
     print("Type /exit to close or /clear to start a new conversation.")
     print("Response quality depends on the checkpoint's training; the smoke-test model is not a capable assistant.")
     if store:
@@ -32,9 +33,9 @@ def run_chat(args, model, cfg, tokenizer, personality, store=None):
     device = next(model.parameters()).device
     while True:
         try:
-            user_text = input("\nYOU> ").strip()
+            user_text = input("\\nYOU> ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\nODIN session closed.")
+            print("\\nODIN session closed.")
             break
 
         if not user_text:
@@ -84,6 +85,12 @@ def main():
     parser = argparse.ArgumentParser(description="Chat with a locally trained ODIN checkpoint.")
     parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
     parser.add_argument("--personality-dir", default="personality")
+    parser.add_argument(
+        "--mode",
+        choices=("assistant", "developer", "operator"),
+        default=None,
+        help="Override the default behaviour profile from config/personality.json.",
+    )
     parser.add_argument("--max-new-tokens", type=int, default=64)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
@@ -113,7 +120,7 @@ def main():
 
     tokenizer_data = checkpoint.get("tokenizer")
     tokenizer = tokenizer_from_dict(tokenizer_data) if tokenizer_data else ByteTokenizer()
-    personality = load_personality(args.personality_dir)
+    personality = load_personality(args.personality_dir, mode=args.mode)
 
     if args.save_history:
         with ConversationStore(args.memory_db) as store:
