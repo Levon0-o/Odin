@@ -325,6 +325,7 @@ def main():
 
         optimizer.zero_grad(set_to_none=True)
         accumulated_loss = torch.zeros((), device=device)
+        supervised_targets_per_update = 0
         for _ in range(grad_accum_steps):
             if train_target_mask is None:
                 x, y = get_batch(train_data, batch_size, cfg.context_length, device)
@@ -336,6 +337,7 @@ def main():
                     batch_size, cfg.context_length, device,
                 )
                 supervised_targets = int(loss_mask.sum().item())
+            supervised_targets_per_update += supervised_targets
             if scaler is not None:
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     _, microbatch_loss = model(x, y, loss_mask=loss_mask)
@@ -385,9 +387,7 @@ def main():
                 "validation_loss": last_metrics["validation"],
                 "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
                 "data_format": args.data_format,
-                "microbatch_supervised_targets": int(
-                    supervised_targets * grad_accum_steps
-                ),
+                "microbatch_supervised_targets": supervised_targets_per_update,
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
                 "mixed_precision": mixed_precision,
