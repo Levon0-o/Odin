@@ -41,6 +41,7 @@ The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipel
 
 The training configuration supports:
 - `grad_accum_steps`: micro-batches per optimizer update; effective batch size is `batch_size × grad_accum_steps`.
+- Training preflight prints the exact model parameter count, effective batch, token workload, equivalent train-token passes, and a labelled lower bound for persistent FP32 training-state memory. On CUDA it also reports currently free VRAM; it warns when the lower bound alone exceeds that amount. This is not a full peak-memory prediction because activations and temporary workspaces depend on the workload and hardware.
 - `mixed_precision`: enable CUDA FP16 autocast and gradient scaling when a CUDA device is selected; CPU training remains full precision.
 - `warmup_steps`: linear increase from zero to the base learning rate.
 - `lr_decay_steps`: fixed step at which cosine decay reaches its minimum.
@@ -104,6 +105,14 @@ python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320
 ```
 
 This writes `artifacts/tokenizer.json`. BPE training only sees the training prefix; the held-out tail is excluded from tokenizer fitting. If this file is absent, ODIN uses the built-in byte tokenizer.
+
+### Check a training run before allocating the model
+
+```powershell
+python -m odin.train --data data/corpus.txt --dry-run
+```
+
+This validates the tokenizer and dataset, then reports the model size, effective batch, planned token workload, and minimum persistent training-state memory. It does not allocate model weights or create a checkpoint. A normal training run prints the same report automatically.
 
 ### Train ODIN from random initialization
 
