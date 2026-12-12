@@ -7,6 +7,7 @@ from odin.checkpoint import load_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
 from odin.memory import ConversationStore
+from odin.instruction_data import ASSISTANT_END_MARKER
 from odin.personality import build_chat_prompt, extract_generated_tokens, load_personality
 from odin.tokenizer import ByteTokenizer, tokenizer_from_dict
 
@@ -63,9 +64,10 @@ def run_chat(args, model, cfg, tokenizer, personality, store=None):
                 max_new_tokens=args.max_new_tokens,
                 temperature=args.temperature,
                 top_k=args.top_k if args.top_k > 0 else None,
+                stop_sequences=[tokenizer.encode(ASSISTANT_END_MARKER)],
             )
         answer_ids = extract_generated_tokens(output[0].tolist(), len(prompt_ids))
-        answer = tokenizer.decode(answer_ids).strip()
+        answer = tokenizer.decode(answer_ids).split(ASSISTANT_END_MARKER, 1)[0].strip()
         if not answer:
             answer = "[ODIN generated no visible text.]"
 
