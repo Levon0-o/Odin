@@ -69,8 +69,12 @@ def build_chat_prompt(tokenizer, personality, messages, context_length):
     if context_length < 8:
         raise ValueError("context_length must be at least 8.")
 
-    system_ids = tokenizer.encode(f"SYSTEM:\n{personality.strip()}\n")
-    assistant_suffix = tokenizer.encode("ASSISTANT:\n")
+    system_ids = (
+        tokenizer.encode("SYSTEM:\\n")
+        + tokenizer.encode(personality.strip())
+        + tokenizer.encode("\\n")
+    )
+    assistant_suffix = tokenizer.encode("ASSISTANT:\\n")
     system_budget = min(max(8, context_length // 2), (context_length * 2) // 3)
     if len(system_ids) > system_budget:
         system_ids = system_ids[:system_budget]
@@ -84,7 +88,11 @@ def build_chat_prompt(tokenizer, personality, messages, context_length):
         role = message.get("role")
         if role not in ("user", "assistant"):
             raise ValueError(f"Unsupported conversation role: {role}")
-        segment = tokenizer.encode(f"{role.upper()}:\n{message.get('content', '').strip()}\n")
+        segment = (
+            tokenizer.encode(f"{role.upper()}:\\n")
+            + tokenizer.encode(message.get("content", "").strip())
+            + tokenizer.encode("\\n")
+        )
         if len(segment) <= available:
             selected.append(segment)
             available -= len(segment)
