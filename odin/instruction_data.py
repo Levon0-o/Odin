@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import random
 import unicodedata
 from array import array
 from pathlib import Path
@@ -11,11 +10,11 @@ import torch
 
 
 ROLE_PREFIXES = {
-    "system": "SYSTEM:\\n",
-    "user": "USER:\\n",
-    "assistant": "ASSISTANT:\\n",
+    "system": "SYSTEM:\n",
+    "user": "USER:\n",
+    "assistant": "ASSISTANT:\n",
 }
-ASSISTANT_SUFFIX = "\\n"
+ASSISTANT_SUFFIX = "\n"
 
 
 def _normalize_content(value, line_number, message_index):
@@ -23,7 +22,7 @@ def _normalize_content(value, line_number, message_index):
         raise ValueError(
             f"Line {line_number}, message {message_index}: content must be a string."
         )
-    normalized = unicodedata.normalize("NFC", value.replace("\\r\\n", "\\n").replace("\\r", "\\n").replace("\\x00", "")).strip()
+    normalized = unicodedata.normalize("NFC", value.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")).strip()
     if not normalized:
         raise ValueError(
             f"Line {line_number}, message {message_index}: content cannot be empty."
@@ -59,11 +58,8 @@ def validate_instruction_record(record, line_number):
         )
 
     normalized_messages = []
-    conversation = messages
-    if messages[0].get("role") == "system" if isinstance(messages[0], dict) else False:
-        conversation = messages[1:]
-        if not conversation:
-            raise ValueError(f"Line {line_number}: system message must be followed by a conversation.")
+    if isinstance(messages[0], dict) and messages[0].get("role") == "system" and len(messages) == 1:
+        raise ValueError(f"Line {line_number}: system message must be followed by a conversation.")
 
     expected_role = "user"
     assistant_count = 0
@@ -113,7 +109,7 @@ def _append_segment(token_ids, target_mask, tokenizer, role, content, supervise)
     """Encode prefix/body separately so chat inference can use identical boundaries."""
     prefix = tokenizer.encode(ROLE_PREFIXES[role])
     body = tokenizer.encode(content)
-    suffix = tokenizer.encode(ASSISTANT_SUFFIX if role == "assistant" else "\\n")
+    suffix = tokenizer.encode(ASSISTANT_SUFFIX if role == "assistant" else "\n")
 
     token_ids.extend(prefix)
     target_mask.extend([0] * len(prefix))
@@ -200,7 +196,7 @@ def load_instruction_dataset(
                     message["content"],
                     supervise=message["role"] == "assistant",
                 )
-            separator = tokenizer.encode("\\n")
+            separator = tokenizer.encode("\n")
             tokens.extend(separator)
             mask.extend([0] * len(separator))
 
