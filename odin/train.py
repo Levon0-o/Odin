@@ -14,6 +14,7 @@ from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
 from odin.hashes import sha256_file
+from odin.instruction_data import get_instruction_batch, load_instruction_dataset
 from odin.metrics import append_metric
 from odin.optim import build_adamw_optimizer
 from odin.preflight import build_preflight_report, format_preflight_report
@@ -22,16 +23,30 @@ from odin.tokenizer import load_tokenizer
 
 
 @torch.no_grad()
-def estimate_loss(model, train_data, val_data, cfg, batch_size, eval_iters, device):
-    """Estimate mean next-token loss on separate training and validation samples."""
+def estimate_loss(
+    model, train_data, val_data, cfg, batch_size, eval_iters, device,
+    train_mask=None, train_starts=None, val_mask=None, val_starts=None,
+):
+    """Estimate loss on held-out data, respecting assistant-only target masks."""
     was_training = model.training
     model.eval()
     results = {}
-    for split_name, split_data in (("train", train_data), ("validation", val_data)):
+    splits = (
+        ("train", train_data, train_mask, train_starts),
+        ("validation", val_data, val_mask, val_starts),
+    )
+    for split_name, split_data, target_mask, valid_starts in splits:
         losses = []
         for _ in range(eval_iters):
-            x, y = get_batch(split_data, batch_size, cfg.context_length, device)
-            _, loss = model(x, y)
+            if target_mask is None:
+                x, y = get_batch(split_data, batch_size, cfg.context_length, device)
+                loss_mask = None
+            else:
+                x, y, loss_mask = get_instruction_batch(
+                    split_data, target_mask, valid_starts,
+                    batch_size, cfg.context_length, device,
+                )
+            _, loss = model(x, y, loss_mask=loss_mask)
             losses.append(loss.item())
         results[split_name] = sum(losses) / len(losses)
     model.train(was_training)
@@ -82,6 +97,10 @@ def main():
     parser = argparse.ArgumentParser(description="Train ODIN from random initialization.")
     parser.add_argument("--steps", type=int, default=None, help="Target total step, including resumed steps.")
     parser.add_argument("--data", default="data/train.txt")
+    parser.add_argument(
+        "--data-format", choices=("text", "instructions"), default="text",
+        help="Use plain text pretraining data or assistant-masked conversation JSONL.",
+    )
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
     parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
@@ -126,14 +145,30 @@ def main():
     ).hexdigest()
     cfg = replace(base_cfg, vocab_size=tokenizer.vocab_size)
 
-    train_data, val_data, dataset_info = load_and_split_data(
-        args.data,
-        tokenizer,
-        cfg.context_length,
-        training_config.get("validation_fraction", 0.1),
-    )
+    train_target_mask = val_target_mask = None
+    train_valid_starts = val_valid_starts = None
+    if args.data_format == "text":
+        train_data, val_data, dataset_info = load_and_split_data(
+            args.data,
+            tokenizer,
+            cfg.context_length,
+            training_config.get("validation_fraction", 0.1),
+        )
+    else:
+        (
+            train_data, train_target_mask, train_valid_starts,
+            val_data, val_target_mask, val_valid_starts,
+            dataset_info,
+        ) = load_instruction_dataset(
+            args.data,
+            tokenizer,
+            cfg.context_length,
+            training_config.get("validation_fraction", 0.1),
+            seed=seed,
+        )
     dataset_info["sha256"] = sha256_file(args.data)
     dataset_info["tokenizer_sha256"] = tokenizer_fingerprint
+    dataset_info["data_format"] = args.data_format
 
     provenance_path = Path(args.data).with_suffix(Path(args.data).suffix + ".manifest.json")
     if provenance_path.is_file():
@@ -167,6 +202,7 @@ def main():
 
     train_settings = {
         "batch_size": batch_size,
+        "data_format": args.data_format,
         "learning_rate": learning_rate,
         "weight_decay": weight_decay,
         "grad_clip": grad_clip,
@@ -290,13 +326,22 @@ def main():
         optimizer.zero_grad(set_to_none=True)
         accumulated_loss = torch.zeros((), device=device)
         for _ in range(grad_accum_steps):
-            x, y = get_batch(train_data, batch_size, cfg.context_length, device)
+            if train_target_mask is None:
+                x, y = get_batch(train_data, batch_size, cfg.context_length, device)
+                loss_mask = None
+                supervised_targets = y.numel()
+            else:
+                x, y, loss_mask = get_instruction_batch(
+                    train_data, train_target_mask, train_valid_starts,
+                    batch_size, cfg.context_length, device,
+                )
+                supervised_targets = int(loss_mask.sum().item())
             if scaler is not None:
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
-                    _, microbatch_loss = model(x, y)
+                    _, microbatch_loss = model(x, y, loss_mask=loss_mask)
                 scaler.scale(microbatch_loss / grad_accum_steps).backward()
             else:
-                _, microbatch_loss = model(x, y)
+                _, microbatch_loss = model(x, y, loss_mask=loss_mask)
                 (microbatch_loss / grad_accum_steps).backward()
             accumulated_loss += microbatch_loss.detach() / grad_accum_steps
 
@@ -312,7 +357,11 @@ def main():
         should_evaluate = step == start_step + 1 or step % eval_interval == 0 or step == target_steps
         if should_evaluate:
             last_metrics = estimate_loss(
-                model, train_data, val_data, cfg, batch_size, eval_iters, device
+                model, train_data, val_data, cfg, batch_size, eval_iters, device,
+                train_mask=train_target_mask,
+                train_starts=train_valid_starts,
+                val_mask=val_target_mask,
+                val_starts=val_valid_starts,
             )
             elapsed = max(time.perf_counter() - started_at, 1e-9)
             session_steps = step - start_step
@@ -335,6 +384,10 @@ def main():
                 "train_loss": last_metrics["train"],
                 "validation_loss": last_metrics["validation"],
                 "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
+                "data_format": args.data_format,
+                "microbatch_supervised_targets": int(
+                    supervised_targets * grad_accum_steps
+                ),
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
                 "mixed_precision": mixed_precision,
