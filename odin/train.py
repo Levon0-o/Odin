@@ -319,6 +319,12 @@ def main():
         if checkpoint.get("config") != cfg.__dict__:
             parser.error("Model configuration or tokenizer vocabulary differs from checkpoint.")
         old_dataset = checkpoint_training.get("dataset", {})
+        for provenance_key in (
+            "initialized_from_checkpoint",
+            "initial_checkpoint_sha256",
+        ):
+            if provenance_key in old_dataset:
+                dataset_info[provenance_key] = old_dataset[provenance_key]
         if old_dataset.get("sha256") != dataset_info["sha256"]:
             parser.error("Training dataset changed since the checkpoint was created.")
         if old_dataset.get("tokenizer_sha256") != tokenizer_fingerprint:
