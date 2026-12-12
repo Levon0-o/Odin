@@ -2,9 +2,13 @@ name: ODIN tests
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: odin-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tests:
