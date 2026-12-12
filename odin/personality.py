@@ -1,12 +1,44 @@
+import json
 from pathlib import Path
 
 
 PERSONALITY_FILES = ("identity.md", "behavior.md", "instructions.md")
+DEFAULT_MODES = ("assistant", "developer", "operator")
 
 
-def load_personality(directory="personality"):
-    """Load editable runtime instructions in a stable, documented order."""
+def load_personality(directory="personality", mode=None):
+    """Load core instructions and one editable behaviour profile.
+
+    The default mode is read from settings.json. An explicit mode overrides it.
+    Missing optional files are ignored; an explicitly selected missing profile
+    is an error so a typo cannot silently change ODIN's behaviour.
+    """
     root = Path(directory)
+    settings_path = root.parent / "config" / "personality.json"
+    settings = {}
+    if settings_path.is_file():
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Invalid personality settings at {settings_path}: {exc}") from exc
+        if not isinstance(settings, dict):
+            raise ValueError("Personality settings must be a JSON object.")
+
+    available_modes = settings.get("available_modes", list(DEFAULT_MODES))
+    if (
+        not isinstance(available_modes, list)
+        or not available_modes
+        or any(not isinstance(item, str) or not item for item in available_modes)
+    ):
+        raise ValueError("available_modes must be a non-empty list of mode names.")
+
+    selected_mode = mode or settings.get("default_mode", "assistant")
+    if selected_mode not in available_modes:
+        raise ValueError(
+            f"Unknown personality mode {selected_mode!r}. "
+            f"Available modes: {', '.join(available_modes)}"
+        )
+
     sections = []
     for filename in PERSONALITY_FILES:
         path = root / filename
@@ -14,6 +46,17 @@ def load_personality(directory="personality"):
             content = path.read_text(encoding="utf-8").strip()
             if content:
                 sections.append(f"[{filename}]\n{content}")
+
+    profile_path = root / "profiles" / f"{selected_mode}.md"
+    if profile_path.is_file():
+        content = profile_path.read_text(encoding="utf-8").strip()
+        if content:
+            sections.append(f"[mode: {selected_mode}]\n{content}")
+    elif mode is not None or settings:
+        raise FileNotFoundError(
+            f"Personality profile not found for mode {selected_mode!r}: {profile_path}"
+        )
+
     if not sections:
         raise FileNotFoundError(
             f"No personality files found in {root}. Add identity.md or behavior.md."
