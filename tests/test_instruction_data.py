@@ -56,6 +56,19 @@ class InstructionDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected 'user'"):
             validate_instruction_record(record, 1)
 
+    def test_validation_rejects_duplicate_content_with_different_ids(self):
+        duplicate = [dict(self.records[0]), dict(self.records[0])]
+        duplicate[1]["id"] = "different-id"
+        self.path.write_text(
+            "".join(json.dumps(row) + "\n" for row in duplicate),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate normalized conversation content"):
+            load_instruction_dataset(
+                self.path, self.tokenizer, context_length=16,
+                validation_fraction=0.5, seed=7,
+            )
+
     def test_validation_rejects_duplicate_ids(self):
         duplicate = [self.records[0], self.records[0]]
         self.path.write_text(
