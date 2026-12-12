@@ -40,6 +40,9 @@ jobs:
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
           python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
           python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 and r['tokens_per_second'] > 0 and r['total_tokens_seen'] > 0 and r['mixed_precision'] is False for r in rows)"
+          python tests/create_instruction_fixture.py build
+          python -m odin.train --data build/ci-instructions.jsonl --data-format instructions --model-config build/ci-instruction-model.json --training-config build/ci-instruction-training.json --tokenizer artifacts/ci-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-instruction.pt --metrics build/ci-instruction-metrics.jsonl --save-interval 1
+          python -c "import json; rows=[json.loads(line) for line in open('build/ci-instruction-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2]; assert all(r['data_format'] == 'instructions' and r['microbatch_supervised_targets'] > 0 for r in rows)"
           python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
           printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
           python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
