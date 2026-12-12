@@ -16,6 +16,7 @@ from odin.data import load_and_split_data, get_batch
 from odin.hashes import sha256_file
 from odin.metrics import append_metric
 from odin.optim import build_adamw_optimizer
+from odin.preflight import build_preflight_report, format_preflight_report
 from odin.schedule import cosine_learning_rate
 from odin.tokenizer import load_tokenizer
 
@@ -90,7 +91,13 @@ def main():
     parser.add_argument("--resume", action="store_true", help="Continue from --checkpoint.")
     parser.add_argument("--metrics", default="runs/odin-0/metrics.jsonl")
     parser.add_argument("--save-interval", type=int, default=None)
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="validate inputs and print workload estimates without creating model weights",
+    )
     args = parser.parse_args()
+    if args.dry_run and args.resume:
+        parser.error("--dry-run cannot be combined with --resume.")
 
     base_cfg = load_model_config(args.model_config)
     training_config = json.loads(Path(args.training_config).read_text(encoding="utf-8"))
@@ -189,6 +196,35 @@ def main():
         f"Dataset: {dataset_info['raw_bytes']} UTF-8 bytes -> {dataset_info['total_tokens']} tokens "
         f"(train={dataset_info['train_tokens']}, validation={dataset_info['validation_tokens']})"
     )
+
+    preflight_report = build_preflight_report(
+        cfg,
+        batch_size=batch_size,
+        grad_accum_steps=grad_accum_steps,
+        target_steps=target_steps,
+        train_tokens=len(train_data),
+        validation_tokens=len(val_data),
+    )
+    print(format_preflight_report(preflight_report))
+    if device == "cuda":
+        try:
+            free_bytes, total_bytes = torch.cuda.mem_get_info()
+            print(
+                "CUDA memory before model allocation: "
+                f"{free_bytes / (1024 ** 3):.2f} GiB free / "
+                f"{total_bytes / (1024 ** 3):.2f} GiB total"
+            )
+            if preflight_report.fp32_training_state_bytes > free_bytes:
+                print(
+                    "WARNING: even the minimum persistent FP32 training-state "
+                    "estimate exceeds currently free VRAM."
+                )
+        except RuntimeError as error:
+            print(f"CUDA memory query unavailable: {error}")
+
+    if args.dry_run:
+        print("Dry run complete. No model weights or checkpoint were created.")
+        return
 
     model = OdinModel(cfg).to(device)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
