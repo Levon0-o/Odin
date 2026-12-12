@@ -113,7 +113,6 @@ def _append_segment(token_ids, target_mask, tokenizer, role, content, supervise)
         suffix = (
             tokenizer.encode("\n")
             + tokenizer.encode(ASSISTANT_END_MARKER)
-            + tokenizer.encode("\n")
         )
     else:
         suffix = tokenizer.encode("\n")
