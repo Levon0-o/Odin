@@ -426,7 +426,7 @@ def main():
                 "validation_loss": last_metrics["validation"],
                 "microbatch_train_loss": float(accumulated_loss.detach().cpu()),
                 "data_format": args.data_format,
-                "microbatch_supervised_targets": supervised_targets_per_update,
+                "supervised_targets_per_optimizer_step": supervised_targets_per_update,
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
                 "mixed_precision": mixed_precision,
