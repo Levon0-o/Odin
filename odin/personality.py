@@ -40,23 +40,23 @@ def load_personality(directory="personality", mode=None):
         )
 
     sections = []
-    for filename in PERSONALITY_FILES:
-        path = root / filename
-        if path.is_file():
-            content = path.read_text(encoding="utf-8").strip()
-            if content:
-                sections.append(f"[{filename}]\n{content}")
-
     profile_path = root / "profiles" / f"{selected_mode}.md"
     if profile_path.is_file():
         content = profile_path.read_text(encoding="utf-8").strip()
         if content:
-            sections.append(f"[mode: {selected_mode}]\n{content}")
+            # The selected mode comes first so prompt truncation retains it.
+            sections.append(f"[mode: {selected_mode}]\\n{content}")
     elif mode is not None or settings:
         raise FileNotFoundError(
             f"Personality profile not found for mode {selected_mode!r}: {profile_path}"
         )
 
+    for filename in PERSONALITY_FILES:
+        path = root / filename
+        if path.is_file():
+            content = path.read_text(encoding="utf-8").strip()
+            if content:
+                sections.append(f"[{filename}]\\n{content}")
     if not sections:
         raise FileNotFoundError(
             f"No personality files found in {root}. Add identity.md or behavior.md."
@@ -71,7 +71,7 @@ def build_chat_prompt(tokenizer, personality, messages, context_length):
 
     system_ids = tokenizer.encode(f"SYSTEM:\n{personality.strip()}\n")
     assistant_suffix = tokenizer.encode("ASSISTANT:\n")
-    system_budget = min(max(8, context_length // 3), context_length // 2)
+    system_budget = min(max(8, context_length // 2), (context_length * 2) // 3)
     if len(system_ids) > system_budget:
         system_ids = system_ids[:system_budget]
 
