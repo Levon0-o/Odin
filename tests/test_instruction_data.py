@@ -111,6 +111,15 @@ class InstructionDatasetTests(unittest.TestCase):
         self.assertEqual(tuple(mask.shape), (4, 16))
         self.assertTrue(torch.all(mask.any(dim=1)))
 
+    def test_windows_never_cross_conversation_boundaries(self):
+        # The aggregate stream is long enough, but no individual example is
+        # long enough to make a context window. Concatenation must not hide this.
+        with self.assertRaisesRegex(ValueError, "train windows"):
+            load_instruction_dataset(
+                self.path, self.tokenizer, context_length=256,
+                validation_fraction=0.25, seed=7,
+            )
+
     def test_requires_valid_supervised_windows_in_both_splits(self):
         self.path.write_text(
             json.dumps(self.records[0]) + "\n",
