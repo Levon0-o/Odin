@@ -27,6 +27,11 @@ def _normalize_content(value, line_number, message_index):
         raise ValueError(
             f"Line {line_number}, message {message_index}: content cannot be empty."
         )
+    if ASSISTANT_END_MARKER in normalized:
+        raise ValueError(
+            f"Line {line_number}, message {message_index}: content contains the "
+            "reserved assistant end marker."
+        )
     return normalized
 
 
