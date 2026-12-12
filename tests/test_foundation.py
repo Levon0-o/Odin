@@ -240,8 +240,8 @@ class CorpusTests(unittest.TestCase):
             root = Path(folder)
             sources = root / "raw"
             sources.mkdir()
-            (sources / "one.txt").write_text("Alpha\r\n\r\nBeta", encoding="utf-8")
-            (sources / "two.txt").write_text("Alpha\n\nBeta", encoding="utf-8")
+            (sources / "one.txt").write_bytes(b"Alpha\r\n\r\nBeta")
+            (sources / "two.txt").write_bytes(b"Alpha\n\nBeta")
             manifest = root / "sources.json"
             manifest.write_text(json.dumps({
                 "sources": [
