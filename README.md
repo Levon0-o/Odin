@@ -120,6 +120,42 @@ This validates the tokenizer and dataset, then reports the model size, effective
 python -m odin.train --data data/corpus.txt --steps 300
 ```
 
+### Instruction fine-tuning
+
+ODIN accepts conversation data as JSON Lines when `--data-format instructions` is selected. Each line is one independent conversation record:
+
+```json
+{
+  "id": "unique-example-id",
+  "source": "source title or URL",
+  "license": "exact licence and relevant terms",
+  "use_allowed": true,
+  "messages": [
+    {"role": "system", "content": "Optional task-specific instruction."},
+    {"role": "user", "content": "The user request."},
+    {"role": "assistant", "content": "The expected assistant response."}
+  ]
+}
+```
+
+The optional system message must be first. Remaining messages must alternate user/assistant and end with an assistant response. Every record needs a unique ID, source, exact licence declaration and `use_allowed: true`; set that flag only after checking that training use is permitted. The validator records declarations but does not independently verify them. `data/instructions.example.jsonl` is a deliberately non-runnable template with `use_allowed: false`.
+
+Instruction training uses the same `SYSTEM:`, `USER:` and `ASSISTANT:` message boundaries as ODIN chat. Prompt tokens are used as context but excluded from the loss; only assistant response tokens (including the trailing separator) are supervised. Dataset splitting is deterministic by example ID, so a conversation cannot be split across train and validation.
+
+Run a preflight without allocating the model:
+
+```powershell
+python -m odin.train --data data/instructions.jsonl --data-format instructions --dry-run
+```
+
+Start instruction fine-tuning from an existing ODIN checkpoint or from random initialization:
+
+```powershell
+python -m odin.train --data data/instructions.jsonl --data-format instructions --steps 300 --checkpoint checkpoints/odin-instruct.pt
+```
+
+For a first assistant model, this stage follows broad next-token pretraining. It is not a substitute for pretraining on a sufficiently large, diverse text corpus.
+
 ### Resume training
 
 ```powershell
