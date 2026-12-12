@@ -199,3 +199,25 @@ tests/
 ## Training data
 
 Only use datasets whose provenance and licence permit the intended use. Keep dataset manifests and preprocessing scripts in version control; do not commit large datasets or private material.
+
+## Runtime behaviour profiles
+
+ODIN's chat runtime loads editable instructions from `personality/`. These files shape the prompt sent to the model; they do not alter model weights or grant the model tools or permissions.
+
+The default profile is configured in `config/personality.json`. Available profiles are:
+
+- `assistant` — general-purpose responses.
+- `developer` — implementation, debugging, and testing focus.
+- `operator` — task-oriented behaviour, initiative, and clear completion reports.
+
+Override the configured default when launching chat:
+
+```bash
+python -m odin.chat --mode operator
+python -m odin.chat --mode developer
+python -m odin.chat --mode assistant
+```
+
+Edit `personality/identity.md` and `personality/behavior.md` for core rules. Edit the matching file under `personality/profiles/` to change a mode. Add `personality/instructions.md` for extra persistent instructions. The selected mode is placed first in the bounded system prompt so it has priority when context is limited.
+
+**Important:** system instructions influence generation but do not guarantee instruction following. The model must first be pretrained and instruction-tuned, and the current chat runtime does not independently execute computer actions or call external tools.
