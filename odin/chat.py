@@ -33,9 +33,9 @@ def run_chat(args, model, cfg, tokenizer, personality, store=None):
     device = next(model.parameters()).device
     while True:
         try:
-            user_text = input("\\nYOU> ").strip()
+            user_text = input("\nYOU> ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\\nODIN session closed.")
+            print("\nODIN session closed.")
             break
 
         if not user_text:
