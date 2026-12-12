@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 
 from odin.instruction_data import (
+    ASSISTANT_END_MARKER,
     get_instruction_batch,
     load_instruction_dataset,
     validate_instruction_record,
@@ -91,6 +92,10 @@ class InstructionDatasetTests(unittest.TestCase):
         prefix_end = first_assistant + len("ASSISTANT:\n")
         self.assertTrue(torch.all(train_mask[:prefix_end] == 0))
         self.assertTrue(torch.any(train_mask[prefix_end:].bool()))
+        marker_position = decoded.find(ASSISTANT_END_MARKER)
+        self.assertGreaterEqual(marker_position, 0)
+        marker_end = marker_position + len(ASSISTANT_END_MARKER)
+        self.assertTrue(torch.all(train_mask[marker_position:marker_end] == 1))
 
     def test_batch_contains_supervised_targets_only(self):
         train, train_mask, starts, _, _, _, _ = load_instruction_dataset(
