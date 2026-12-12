@@ -369,7 +369,7 @@ def main():
             parameter_group["lr"] = current_learning_rate
 
         optimizer.zero_grad(set_to_none=True)
-        accumulated_loss = torch.zeros((), device=device)
+        microbatches = []
         supervised_targets_per_update = 0
         for _ in range(grad_accum_steps):
             if train_target_mask is None:
@@ -382,15 +382,22 @@ def main():
                     batch_size, cfg.context_length, device,
                 )
                 supervised_targets = int(loss_mask.sum().item())
+            microbatches.append((x, y, loss_mask, supervised_targets))
             supervised_targets_per_update += supervised_targets
+
+        accumulated_loss = torch.zeros((), device=device)
+        for x, y, loss_mask, supervised_targets in microbatches:
+            # Weight each microbatch by its supervised-token count so the
+            # accumulated gradient equals one mean over the whole optimizer batch.
+            loss_weight = supervised_targets / supervised_targets_per_update
             if scaler is not None:
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     _, microbatch_loss = model(x, y, loss_mask=loss_mask)
-                scaler.scale(microbatch_loss / grad_accum_steps).backward()
+                scaler.scale(microbatch_loss * loss_weight).backward()
             else:
                 _, microbatch_loss = model(x, y, loss_mask=loss_mask)
-                (microbatch_loss / grad_accum_steps).backward()
-            accumulated_loss += microbatch_loss.detach() / grad_accum_steps
+                (microbatch_loss * loss_weight).backward()
+            accumulated_loss += microbatch_loss.detach() * loss_weight
 
         if scaler is not None:
             scaler.unscale_(optimizer)
