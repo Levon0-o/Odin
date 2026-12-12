@@ -165,6 +165,7 @@ def load_instruction_dataset(
     validation_tokens, validation_mask = array("I"), bytearray()
     train_start_indices, validation_start_indices = [], []
     seen_ids = set()
+    seen_content_hashes = set()
     source_counts = {}
     example_counts = {"train": 0, "validation": 0}
     line_count = 0
@@ -185,6 +186,21 @@ def load_instruction_dataset(
             if record["id"] in seen_ids:
                 raise ValueError(f"Line {line_number}: duplicate example id {record['id']!r}.")
             seen_ids.add(record["id"])
+            canonical_messages = json.dumps(
+                record["messages"],
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            content_hash = hashlib.sha256(
+                canonical_messages.encode("utf-8")
+            ).hexdigest()
+            if content_hash in seen_content_hashes:
+                raise ValueError(
+                    f"Line {line_number}: duplicate normalized conversation content "
+                    "would leak across dataset splits."
+                )
+            seen_content_hashes.add(content_hash)
 
             split_key = hashlib.sha256(
                 f"{seed}:{record['id']}".encode("utf-8")
