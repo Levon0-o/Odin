@@ -7,6 +7,19 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Allow both supported launch styles:
+#   python -m odin.train
+#   python odin/train.py (including Run Module from Python IDLE)
+# When executed as a file, Python otherwise places only the odin/ directory
+# on sys.path, so absolute imports such as "from odin.checkpoint" fail.
+if __name__ == "__main__" and not __package__:
+    import sys
+    from pathlib import Path as _BootstrapPath
+
+    _project_root = str(_BootstrapPath(__file__).resolve().parent.parent)
+    if _project_root not in sys.path:
+        sys.path.insert(0, _project_root)
+
 import torch
 
 from odin.checkpoint import load_checkpoint, save_checkpoint
