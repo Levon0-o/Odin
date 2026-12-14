@@ -107,7 +107,7 @@ class CorpusAuditTests(unittest.TestCase):
         )
 
     def test_quality_heuristics_warn_without_claiming_integrity_failure(self):
-        short = self.root / "short.txt"
+        short = self.sources / "short.txt"
         short.write_text("repeat\n" * 7, encoding="utf-8")
         manifest = self.root / "short-sources.json"
         manifest.write_text(json.dumps({
