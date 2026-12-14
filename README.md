@@ -224,6 +224,23 @@ python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset
 The default model context is currently only 128 tokens, which is too small for the full plan prompt. A planner checkpoint needs a larger context window and actual instruction training on properly licensed plan examples. The random/smoke-trained model is not expected to produce valid plans. The benchmark reports structural metrics, not general intelligence or factual reasoning accuracy.
 
 The plan progress runtime does not execute tools. Any future execution layer must separately enforce user permissions, approvals, input/output validation, and auditability.
+## Reasoning training data (P1)
+
+ODIN's reasoning dataset converter turns reviewed task/plan JSONL records into the existing assistant-only instruction format. It checks plan structure and task identity, rejects duplicate tasks, prevents exact task overlap with the held-out reasoning benchmark, and writes a SHA-256 provenance manifest:
+
+```powershell
+python -m odin.reasoning_data --input data/reasoning_train.jsonl --output data/reasoning_instructions.jsonl --evaluation data/reasoning_eval.example.jsonl
+python -m odin.tokenizer_train --input data/reasoning_instructions.jsonl --vocab-size 512 --output artifacts/reasoning-tokenizer.json
+```
+
+Build the base checkpoint from a sufficiently large, diverse and properly licensed text corpus with the same model configuration and tokenizer, then instruction-tune it:
+
+```powershell
+python -m odin.train --data data/reasoning_instructions.jsonl --data-format instructions --model-config config/reasoning-model.json --training-config config/reasoning-training.json --tokenizer artifacts/reasoning-tokenizer.json --init-from checkpoints/reasoning-base.pt --steps 300 --checkpoint checkpoints/odin-planner.pt --metrics runs/reasoning-planner/metrics.jsonl
+python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset data/reasoning_eval.example.jsonl --output runs/reasoning-eval.json --device cuda
+```
+
+The included reasoning configs are conservative starting values (2048-token context, small model, batch size 1), not hardware-verified recommendations. Run preflight and confirm available CUDA memory before full training. Short instruction conversations are right-padded with their padding masked out of the loss. Licence declarations are recorded, not independently verified; only include material whose terms permit model-training use. Synthetic CI fixtures test the pipeline and are not a capable training corpus.
 ## Architecture
 
 ```text
@@ -242,6 +259,7 @@ odin/
   reasoning.py        structured plan contract, validation, review and progress state
   reasoning_model.py  local ODIN checkpoint adapter for plan generation
   reasoning_eval.py   held-out structural reasoning benchmark runner
+  reasoning_data.py   validated task/plan to instruction-dataset converter
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
