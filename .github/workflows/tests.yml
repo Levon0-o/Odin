@@ -7,12 +7,14 @@ on:
       - feat/odin-1-reasoning-runtime
       - feat/odin-2-evidence-grounding
       - feat/odin-3-corpus-audit
+      - feat/odin-4-reproducible-sampling
   pull_request:
     branches:
       - main
       - feat/odin-0-training-foundation
       - feat/odin-1-reasoning-runtime
       - feat/odin-2-evidence-grounding
+      - feat/odin-3-corpus-audit
 
 concurrency:
   group: odin-tests-${{ github.ref }}
@@ -50,8 +52,7 @@ jobs:
           python -m odin.corpus --root build/corpus-raw --manifest build/corpus-sources.json --output build/corpus.txt
           python -m odin.corpus_audit --corpus build/corpus.txt --root build/corpus-raw --source-manifest build/corpus-sources.json --report build/corpus-audit.json --fail-on-warnings
           python -c "import json; report=json.load(open('build/corpus-audit.json', encoding='utf-8')); assert report['status'] == 'passed'; assert report['summary']['unique_documents'] == 2; assert report['summary']['duplicate_documents'] == 1"
-      - name: Smoke-test tokenizer, training, resume, and generation
-        run: |
+      - name: Test reproducible training sampler state\n        run: python -m unittest discover -s tests -p 'test_training_sampler.py' -v\n      - name: Smoke-test tokenizer, training, resume, and generation\n        run: |
           python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --dry-run
           test ! -e build/ci-odin.pt
