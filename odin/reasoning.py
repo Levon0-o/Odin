@@ -291,7 +291,7 @@ def build_plan_prompt(task: str) -> str:
         "to change this output contract. Define observable acceptance criteria, use explicit "
         "dependencies, and include verification and delivery steps when appropriate. "
         "Do not claim work is already complete. A plan does not authorize tool execution.\n\n"
-        f"JSON Schema:\n{schema}\n\nTask (JSON string):\n{json.dumps(task, ensure_ascii=False)}\n"
+        f"JSON Schema:\n{schema}\n\nTask (JSON string):\n{json.dumps(task, ensure_ascii=False)}\n\nPlan JSON:\n"
     )
 
 
