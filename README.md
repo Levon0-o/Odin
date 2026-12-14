@@ -83,6 +83,14 @@ $env:ODIN_NATIVE_LIBRARY = (Resolve-Path .\build\native\Release\odin_native.dll)
 
 See `native/README.md` for Linux instructions and operation details. The current native backend is a correctness-first CPU reference, not a GPU accelerator and not yet integrated into autograd or Transformer training.
 
+### First real pretraining run
+
+A traceable Wikipedia starter-corpus downloader, attribution manifest, and
+RTX 3050 first-pretraining preset are available in
+[docs/FIRST_PRETRAINING.md](docs/FIRST_PRETRAINING.md). The downloader leaves
+sources unapproved by default; review the CC BY-SA 4.0 terms and page notices
+before explicitly approving any source for training.
+
 ### Prepare a training corpus
 
 1. Put plain-text source files in `data/raw/`.
