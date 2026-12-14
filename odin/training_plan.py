@@ -163,8 +163,11 @@ def build_training_config(base_config, profile_report, plan, validation_fraction
         raise ValueError("Profile learning_rate and gradient_clip must be positive; weight_decay cannot be negative.")
 
     mixed_precision = profile_report.get("mixed_precision", False)
+    activation_checkpointing = profile_report.get("activation_checkpointing", False)
     if not isinstance(mixed_precision, bool):
         raise ValueError("Profile mixed_precision must be a boolean.")
+    if not isinstance(activation_checkpointing, bool):
+        raise ValueError("Profile activation_checkpointing must be a boolean.")
     if mixed_precision and profile_report.get("device") != "cuda":
         raise ValueError("Mixed precision is only valid for a CUDA profile.")
 
@@ -176,6 +179,7 @@ def build_training_config(base_config, profile_report, plan, validation_fraction
         "batch_size": micro_batch,
         "grad_accum_steps": accumulation,
         "mixed_precision": mixed_precision,
+        "activation_checkpointing": activation_checkpointing,
         "learning_rate": float(learning_rate),
         "min_learning_rate": min(min_learning_rate, learning_rate),
         "weight_decay": float(weight_decay),
@@ -368,6 +372,7 @@ def main():
                 "p95_step_seconds": plan["p95_step_seconds"],
                 "median_tokens_per_second": profile_report["profile"].get("median_tokens_per_second"),
                 "mixed_precision": profile_report.get("mixed_precision", False),
+                "activation_checkpointing": profile_report.get("activation_checkpointing", False),
             },
             "model": model,
             "dataset": {
