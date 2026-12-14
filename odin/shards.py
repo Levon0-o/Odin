@@ -12,7 +12,7 @@ from pathlib import Path
 from odin.corpus import normalize_document
 from odin.hashes import sha256_file
 from odin.sharded_data import tokenizer_fingerprint
-from odin.tokenizer import ByteTokenizer, load_tokenizer
+from odin.tokenizer import ByteBPETokenizer, ByteTokenizer, load_tokenizer
 
 
 def _safe_source_path(root, relative_path):
@@ -86,7 +86,7 @@ class _ShardWriter:
         return self.records
 
 
-def _select_document_split(documents, validation_fraction):
+def select_document_split(documents, validation_fraction):
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be between zero and one.")
     if len(documents) < 2:
@@ -155,6 +155,18 @@ def build_token_shards(
 
     tokenizer = load_tokenizer(tokenizer_path)
     fingerprint = tokenizer_fingerprint(tokenizer)
+    provenance_sha256 = sha256_file(provenance_file)
+    if isinstance(tokenizer, ByteBPETokenizer):
+        tokenizer_metadata = tokenizer.metadata
+        if tokenizer_metadata.get("training_split_policy") != "final_documents_by_manifest_order":
+            raise ValueError(
+                "BPE tokenizers for sharded training must be fitted with "
+                "--provenance and --root so validation documents are excluded."
+            )
+        if tokenizer_metadata.get("source_provenance_sha256") != provenance_sha256:
+            raise ValueError(
+                "BPE tokenizer was fitted from a different corpus provenance manifest."
+            )
     if isinstance(tokenizer, ByteTokenizer):
         typecode, storage_dtype = "B", "uint8"
     else:
@@ -225,8 +237,12 @@ def build_token_shards(
         "format_version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source_provenance_path": str(provenance_file),
-        "source_provenance_sha256": sha256_file(provenance_file),
+        "source_provenance_sha256": provenance_sha256,
         "source_corpus_sha256": provenance.get("output_sha256"),
+    "tokenizer_training_split_policy": (
+        tokenizer.metadata.get("training_split_policy")
+        if isinstance(tokenizer, ByteBPETokenizer) else "not_applicable_byte_tokenizer"
+    ),
         "tokenizer_sha256": fingerprint,
         "tokenizer_type": tokenizer.to_dict().get("type"),
         "vocab_size": tokenizer.vocab_size,
