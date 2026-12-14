@@ -211,6 +211,21 @@ class EvidenceSynthesisValidationTests(unittest.TestCase):
         self.assertNotIn("https://example.com/unavailable", markdown)
         self.assertEqual(len(synthesis.citations), 4)
 
+    def test_markdown_renderer_does_not_render_model_answer_links(self):
+        report = sample_report()
+        brief = build_evidence_brief(report)
+        payload = valid_synthesis(brief)
+        payload["answer"] = (
+            "The result is [an invented link](https://evil.example). "
+            "A second URL is https://unverified.example."
+        )
+        synthesis = validate_evidence_synthesis(payload, brief)
+        markdown = synthesis.render_markdown(brief)
+        self.assertIn("&#91;an invented link&#93;&#40;https://evil.example&#41;", markdown)
+        self.assertIn("https&#58;//unverified.example", markdown)
+        self.assertNotIn("](https://evil.example)", markdown)
+        self.assertNotIn("(https://unverified.example)", markdown)
+
     def test_markdown_renderer_escapes_untrusted_source_title_and_url(self):
         report = sample_report()
         report["sources"][0]["title"] = "Source [bad](https://evil.example)"
