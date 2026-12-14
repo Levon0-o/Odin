@@ -49,6 +49,24 @@ class TrainingPreflightTests(unittest.TestCase):
         self.assertIn("activations, logits", rendered)
         self.assertIn("Minimum persistent FP32 training-state memory", rendered)
 
+    def test_activation_checkpointing_is_reported_as_memory_compute_tradeoff(self):
+        report = build_preflight_report(
+            self.config, 2, 1, 5, 800, 200,
+            activation_checkpointing=True,
+        )
+        self.assertTrue(report.activation_checkpointing)
+        rendered = format_preflight_report(report)
+        self.assertIn("Activation checkpointing: enabled", rendered)
+        self.assertIn("recomputes Transformer blocks", rendered)
+        self.assertIn("increases compute time", rendered)
+
+    def test_activation_checkpointing_setting_requires_boolean(self):
+        with self.assertRaises(TypeError):
+            build_preflight_report(
+                self.config, 2, 1, 5, 800, 200,
+                activation_checkpointing=1,
+            )
+
     def test_high_dataset_repetition_is_flagged(self):
         report = build_preflight_report(
             self.config, batch_size=8, grad_accum_steps=2,
