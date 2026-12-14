@@ -274,6 +274,15 @@ python -m odin.train --data data/research_synthesis_instructions.jsonl --data-fo
 ```
 
 Only after a properly licensed base checkpoint with matching config/tokenizer exists should you replace the dry-run with a fine-tuning command using `--init-from`. The synthetic CI fixtures verify pipeline plumbing; they are not meaningful capability training data. The 4096-token config is a starting point, not a hardware-verified recommendation.
+## Research synthesis evaluation
+
+Evaluate a trained local synthesis checkpoint on the held-out report set:
+
+```powershell
+python -m odin.research_synthesis_eval --checkpoint checkpoints/odin-research.pt --dataset data/research_synthesis_eval.example.jsonl --output runs/research-synthesis-eval.json --device cuda
+```
+
+The benchmark measures valid synthesis rate, required-claim coverage, two-sided handling of disputed claims, and uncertainty compliance. It records checkpoint and dataset fingerprints. These metrics validate output structure and evidence-link behaviour, not factual accuracy or general reasoning quality.
 ## Architecture
 
 ```text
@@ -296,6 +305,7 @@ odin/
   research_evidence.py provenance-preserving evidence briefs and citation-checked synthesis
   research_synthesize.py local research synthesis CLI
   research_synthesis_data.py reviewed synthesis-to-instruction dataset converter
+  research_synthesis_eval.py held-out synthesis evaluation runner
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
