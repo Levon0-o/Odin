@@ -25,7 +25,8 @@ import torch
 from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
-from odin.data import create_data_generator, load_and_split_data, get_batch
+from odin.data import create_data_generator, load_and_split_data, get_batch, split_token_data
+from odin.token_cache import load_token_cache
 from odin.hashes import sha256_file
 from odin.instruction_data import get_instruction_batch, load_instruction_dataset
 from odin.metrics import append_metric
@@ -138,6 +139,11 @@ def main():
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
     parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument(
+        "--token-cache",
+        default=None,
+        help="Optional verified disk-backed BPE token cache built from --data and --tokenizer.",
+    )
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--checkpoint", default="checkpoints/odin-0.pt")
@@ -189,13 +195,39 @@ def main():
     train_target_mask = val_target_mask = None
     train_valid_starts = val_valid_starts = None
     if args.data_format == "text":
-        train_data, val_data, dataset_info = load_and_split_data(
-            args.data,
-            tokenizer,
-            cfg.context_length,
-            training_config.get("validation_fraction", 0.1),
-        )
+        validation_fraction = training_config.get("validation_fraction", 0.1)
+        if args.token_cache:
+            try:
+                cached_tokens, cache_info = load_token_cache(
+                    args.token_cache, args.data, tokenizer
+                )
+            except (FileNotFoundError, TypeError, ValueError) as error:
+                parser.error(str(error))
+            train_data, val_data = split_token_data(
+                cached_tokens, cfg.context_length, validation_fraction
+            )
+            dataset_info = {
+                "path": str(Path(args.data)),
+                "raw_bytes": Path(args.data).stat().st_size,
+                "total_tokens": len(cached_tokens),
+                "train_tokens": len(train_data),
+                "validation_tokens": len(val_data),
+                "tokenizer_vocab_size": tokenizer.vocab_size,
+                "storage_dtype": str(cached_tokens.dtype),
+                "storage_mode": "memory_mapped_token_cache",
+                "validation_fraction": validation_fraction,
+                **cache_info,
+            }
+        else:
+            train_data, val_data, dataset_info = load_and_split_data(
+                args.data,
+                tokenizer,
+                cfg.context_length,
+                validation_fraction,
+            )
     else:
+        if args.token_cache:
+            parser.error("--token-cache can only be used with --data-format text.")
         (
             train_data, train_target_mask, train_valid_starts,
             val_data, val_target_mask, val_valid_starts,
@@ -357,6 +389,8 @@ def main():
             parser.error("Training dataset changed since the checkpoint was created.")
         if old_dataset.get("tokenizer_sha256") != tokenizer_fingerprint:
             parser.error("Tokenizer changed since the checkpoint was created.")
+        if old_dataset.get("token_cache_sha256") != dataset_info.get("token_cache_sha256"):
+            parser.error("Token cache differs from the checkpoint; rebuild or select the original cache.")
         if old_dataset.get("provenance_manifest_sha256") != dataset_info.get("provenance_manifest_sha256"):
             parser.error("Dataset provenance manifest changed since the checkpoint was created.")
         if checkpoint_training.get("settings") != train_settings:
