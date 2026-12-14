@@ -95,9 +95,16 @@ def _evaluation_questions(path: Path) -> tuple[set[str], str]:
     rows = _load_jsonl(path)
     seen_ids: set[str] = set()
     for line_number, raw in rows:
-        if not isinstance(raw, Mapping) or set(raw) != {"id", "report"}:
+        allowed_fields = {
+            "id", "report", "required_claim_ids", "require_uncertainty"
+        }
+        if (
+            not isinstance(raw, Mapping)
+            or not {"id", "report"}.issubset(raw)
+            or set(raw) - allowed_fields
+        ):
             raise ResearchSynthesisDatasetError(
-                f"Evaluation line {line_number} must contain exactly id and report."
+                f"Evaluation line {line_number} must contain id and report, with only optional benchmark metadata."
             )
         case_id = raw["id"]
         if not isinstance(case_id, str) or not ID_PATTERN.fullmatch(case_id):
