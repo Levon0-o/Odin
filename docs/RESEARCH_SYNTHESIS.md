@@ -53,6 +53,15 @@ pass the evidence-synthesis validator. A checkpoint trained only on structured
 plans is not expected to produce reliable evidence syntheses; suitable
 instruction data and held-out evaluation are still required.
 
+## Command line
+
+First save a ResearchEngine report as JSON, then run:
+
+    python -m odin.research_synthesize --report runs/research.json --checkpoint checkpoints/odin-research.pt --output runs/synthesis.json --markdown-output runs/synthesis.md --device cuda
+
+The CLI accepts brief-size limits (`--max-sources`, `--max-claims`, `--max-excerpt-chars`, `--max-total-excerpt-chars`) so the prompt can be kept within the checkpoint context window. Defaults are 12 sources, 12 claims, 160 characters per excerpt, and 1500 excerpt characters total. If the remaining context is too small for a useful response, the checkpoint adapter fails explicitly instead of dropping the question or silently truncating the evidence.
+
+The CLI refuses colliding input, checkpoint, and output paths. It writes a JSON file containing the bounded brief, validated synthesis, and rendered Markdown, plus a separate Markdown file.
 ## Output contract
 
 The synthesis JSON has exactly six top-level fields:
@@ -72,4 +81,5 @@ or invented source identifiers are rejected.
 
 tests/test_research_evidence.py checks source filtering, source URL validation,
 lineage preservation, excerpt limits, prompt trust boundaries, citation
-integrity, contradiction handling, and Markdown reference rendering.
+integrity, contradiction handling, and safe Markdown rendering. `tests/test_research_synthesize.py`
+checks the CLI's input/output path collision protections.
