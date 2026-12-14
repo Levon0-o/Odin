@@ -69,8 +69,22 @@ and evaluate it on held-out planning tasks. JSON validity is not a reasoning
 quality metric. The current model is still randomly initialized and must not
 be represented as a capable planner until measured evaluations support that.
 
+## Local checkpoint adapter
+
+`OdinCheckpointPlanGenerator` loads only a local ODIN checkpoint, its matching model configuration, and its tokenizer. It uses the repository's own PyTorch model for inference; there is no hosted model or API dependency.
+
+Example:
+
+    python -m odin.reasoning_model --checkpoint checkpoints/odin-planner.pt --task "Investigate a technical issue" --device cuda --max-new-tokens 1024
+
+The adapter uses greedy decoding, returns only newly generated tokens, and rejects a checkpoint whose tokenizer vocabulary does not match the model. It also checks the token budget before generation: if the full planning prompt plus the minimum response cannot fit the checkpoint's context window, it stops instead of silently truncating the task.
+
+A useful planning checkpoint must be trained for structured-plan generation and have a sufficiently large context window. The current default model configuration has a 128-token context and cannot fit the full planning prompt. A randomly initialized or smoke-trained checkpoint should be expected to produce invalid output; the adapter's validation catches that rather than treating it as a valid plan.
+
 ## Tests
 
 `tests/test_reasoning.py` covers validation, malformed proposals, DAG ordering,
-cycle detection, review findings, planner-adapter behavior, state transitions,
-retry behavior, and snapshot integrity.
+cycle detection, review findings, injected planner behavior, state transitions,
+retry behavior, and snapshot integrity. `tests/test_reasoning_model.py` covers
+local checkpoint loading, tokenizer/model compatibility, context-budget checks,
+generated-token extraction, and strict plan validation.
