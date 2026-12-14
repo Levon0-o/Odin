@@ -20,7 +20,7 @@ API_URL = "https://en.wikipedia.org/w/api.php"
 LICENSE = "CC BY-SA 4.0"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 USER_AGENT = "ODIN-TrainingCorpus/0.1 (https://github.com/Levon0-o/Odin)"
-BATCH_SIZE = 20
+BATCH_SIZE = 1
 
 # A deliberately broad, English-language starter set. These are article
 # titles, not a claim that the resulting corpus is sufficient for general AI.
@@ -78,6 +78,7 @@ def _request_batch(titles, opener=None, timeout=45):
         "prop": "extracts|info",
         "inprop": "url",
         "explaintext": 1,
+        "exlimit": 1,
         "exsectionformat": "plain",
         "redirects": 1,
         "titles": "|".join(titles),
@@ -106,7 +107,7 @@ def _request_batch(titles, opener=None, timeout=45):
     return []
 
 
-def fetch_pages(titles, request_delay=1.0, opener=None, sleep=None):
+def fetch_pages(titles, request_delay=0.2, opener=None, sleep=None):
     """Fetch article extracts in bounded API batches; skip missing/empty pages."""
     if sleep is None:
         sleep = time.sleep
@@ -154,7 +155,7 @@ def prepare_corpus(
     output_root="data/raw/wikipedia",
     manifest_path="data/sources.json",
     max_articles=100,
-    request_delay=1.0,
+    request_delay=0.2,
     accept_license=False,
     overwrite=False,
     opener=None,
@@ -290,7 +291,7 @@ def main():
     parser.add_argument("--output-root", default="data/raw/wikipedia")
     parser.add_argument("--manifest", default="data/sources.json")
     parser.add_argument("--max-articles", type=int, default=100)
-    parser.add_argument("--request-delay", type=float, default=1.0)
+    parser.add_argument("--request-delay", type=float, default=0.2)
     parser.add_argument(
         "--accept-cc-by-sa-4.0",
         dest="accept_cc_by_sa_4_0",
