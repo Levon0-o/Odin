@@ -16,7 +16,7 @@ Choose exactly one target:
 - `--target-tokens N`: target token presentations, rounded up to full optimizer steps.
 - `--target-epochs N`: approximate number of training-token exposures, rounded up to full optimizer steps.
 
-The planner writes two files: a JSON plan and a training config matching the measured micro-batch, gradient accumulation, mixed precision, optimizer settings, validation split and target-step count. The report includes dataset/profile/tokenizer fingerprints, expected train-token passes, median and p95 runtime estimates, an exact PowerShell training command, and explicit limitations.
+The planner writes two files: a JSON plan and a training config matching the measured micro-batch, gradient accumulation, mixed precision, activation-checkpointing mode, optimizer settings, validation split and target-step count. The report includes dataset/profile/tokenizer fingerprints, expected train-token passes, median and p95 runtime estimates, an exact PowerShell training command, and explicit limitations.
 
 ## Run only after reviewing the plan
 

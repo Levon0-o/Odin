@@ -3,6 +3,7 @@ import math
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint as activation_checkpoint
 
 from odin.config import ModelConfig
 
@@ -209,8 +210,16 @@ class OdinModel(nn.Module):
 
     def _forward(
         self, idx, targets=None, loss_mask=None,
-        past_key_values=None, use_cache=False
+        past_key_values=None, use_cache=False,
+        activation_checkpointing=False,
     ):
+        if not isinstance(activation_checkpointing, bool):
+            raise TypeError("activation_checkpointing must be a boolean.")
+        if activation_checkpointing and not self.training:
+            raise ValueError("Activation checkpointing is only available during training.")
+        if activation_checkpointing and (use_cache or past_key_values is not None):
+            raise ValueError("Activation checkpointing cannot be combined with KV caching.")
+
         if idx.ndim != 2:
             raise ValueError("Input token IDs must have shape [batch, sequence].")
 
@@ -239,11 +248,31 @@ class OdinModel(nn.Module):
                 if past_key_values is not None
                 else None
             )
-            x, present = block(
-                x,
-                past_key_value=layer_past,
-                use_cache=use_cache,
-            )
+            if activation_checkpointing:
+                # Bind the current block as a default argument. Checkpoint
+                # recomputes this closure during backward, after the loop has
+                # advanced to later blocks.
+                def run_block(hidden, current_block=block):
+                    output, _ = current_block(
+                        hidden,
+                        past_key_value=None,
+                        use_cache=False,
+                    )
+                    return output
+
+                x = activation_checkpoint(
+                    run_block,
+                    x,
+                    use_reentrant=False,
+                    preserve_rng_state=True,
+                )
+                present = None
+            else:
+                x, present = block(
+                    x,
+                    past_key_value=layer_past,
+                    use_cache=use_cache,
+                )
             if use_cache:
                 presents.append(present)
 
@@ -272,9 +301,14 @@ class OdinModel(nn.Module):
             raise ValueError("A loss mask requires target token IDs.")
         return logits, loss, tuple(presents) if use_cache else None
 
-    def forward(self, idx, targets=None, loss_mask=None):
+    def forward(
+        self, idx, targets=None, loss_mask=None, activation_checkpointing=False
+    ):
         logits, loss, _ = self._forward(
-            idx, targets=targets, loss_mask=loss_mask
+            idx,
+            targets=targets,
+            loss_mask=loss_mask,
+            activation_checkpointing=activation_checkpointing,
         )
         return logits, loss
 

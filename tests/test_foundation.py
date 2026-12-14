@@ -354,6 +354,59 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(tuple(logits.shape), (2, 8, self.cfg.vocab_size))
         self.assertTrue(torch.isfinite(loss).item())
 
+    def test_activation_checkpointing_matches_outputs_and_gradients(self):
+        torch.manual_seed(13)
+        cfg = ModelConfig(
+            vocab_size=32,
+            context_length=8,
+            d_model=16,
+            n_heads=4,
+            n_layers=2,
+            dropout=0.1,
+        )
+        standard = OdinModel(cfg)
+        checkpointed = OdinModel(cfg)
+        checkpointed.load_state_dict(standard.state_dict())
+        tokens = torch.randint(0, cfg.vocab_size, (2, cfg.context_length))
+        targets = torch.roll(tokens, shifts=-1, dims=1)
+
+        torch.manual_seed(77)
+        standard_logits, standard_loss = standard(tokens, targets)
+        standard_loss.backward()
+
+        torch.manual_seed(77)
+        checkpointed_logits, checkpointed_loss = checkpointed(
+            tokens,
+            targets,
+            activation_checkpointing=True,
+        )
+        checkpointed_loss.backward()
+
+        torch.testing.assert_close(checkpointed_logits, standard_logits, atol=1e-6, rtol=1e-6)
+        torch.testing.assert_close(checkpointed_loss, standard_loss, atol=1e-6, rtol=1e-6)
+        for (standard_name, standard_parameter), (checkpointed_name, checkpointed_parameter) in zip(
+            standard.named_parameters(), checkpointed.named_parameters()
+        ):
+            self.assertEqual(standard_name, checkpointed_name)
+            self.assertIsNotNone(standard_parameter.grad)
+            self.assertIsNotNone(checkpointed_parameter.grad)
+            torch.testing.assert_close(
+                checkpointed_parameter.grad,
+                standard_parameter.grad,
+                atol=1e-6,
+                rtol=1e-6,
+            )
+
+    def test_activation_checkpointing_rejects_eval_and_kv_cache_modes(self):
+        tokens = torch.randint(0, self.cfg.vocab_size, (1, self.cfg.context_length))
+        self.model.eval()
+        with self.assertRaisesRegex(ValueError, "only available during training"):
+            self.model(tokens, activation_checkpointing=True)
+
+        self.model.train()
+        with self.assertRaisesRegex(ValueError, "cannot be combined with KV caching"):
+            self.model._forward(tokens, use_cache=True, activation_checkpointing=True)
+
     def test_loss_backpropagates(self):
         tokens = torch.randint(0, self.cfg.vocab_size, (2, 8))
         _, loss = self.model(tokens, tokens)

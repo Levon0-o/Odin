@@ -87,6 +87,7 @@ def benchmark_training(
     weight_decay=0.1,
     grad_clip=1.0,
     mixed_precision=False,
+    activation_checkpointing=False,
     seed=42,
 ):
     """Run warm-up and timed optimizer steps, returning a hardware report.
@@ -112,6 +113,8 @@ def benchmark_training(
         )
     if learning_rate <= 0 or weight_decay < 0 or grad_clip <= 0:
         raise ValueError("learning_rate and grad_clip must be positive; weight_decay cannot be negative.")
+    if not isinstance(activation_checkpointing, bool):
+        raise TypeError("activation_checkpointing must be a boolean.")
     if device not in ("cpu", "cuda"):
         raise ValueError("device must be 'cpu' or 'cuda'.")
     if device == "cuda" and not torch.cuda.is_available():
@@ -145,10 +148,18 @@ def benchmark_training(
             )
             if use_mixed_precision:
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
-                    _, loss = model(x, y)
+                    _, loss = model(
+                        x,
+                        y,
+                        activation_checkpointing=activation_checkpointing,
+                    )
                 scaler.scale(loss / grad_accum_steps).backward()
             else:
-                _, loss = model(x, y)
+                _, loss = model(
+                    x,
+                    y,
+                    activation_checkpointing=activation_checkpointing,
+                )
                 (loss / grad_accum_steps).backward()
             if not torch.isfinite(loss.detach()).item():
                 raise RuntimeError("Training loss became non-finite during profiling.")
@@ -201,6 +212,7 @@ def benchmark_training(
         "format_version": 1,
         "device": device,
         "mixed_precision": use_mixed_precision,
+        "activation_checkpointing": activation_checkpointing,
         "model": {
             "parameter_count": parameter_count,
             "vocab_size": config.vocab_size,
@@ -285,6 +297,12 @@ def main():
         default=None,
         help="Override the training config's CUDA FP16 setting.",
     )
+    parser.add_argument(
+        "--activation-checkpointing",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override the training config's activation checkpointing setting.",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output", default="runs/training-profile.json")
     args = parser.parse_args()
@@ -353,6 +371,13 @@ def main():
             if args.mixed_precision is None
             else args.mixed_precision
         )
+        activation_checkpointing = (
+            training_config.get("activation_checkpointing", False)
+            if args.activation_checkpointing is None
+            else args.activation_checkpointing
+        )
+        if not isinstance(activation_checkpointing, bool):
+            raise ValueError("activation_checkpointing must be true or false in the training config.")
         result = benchmark_training(
             config,
             train_data,
@@ -377,6 +402,7 @@ def main():
                 else float(training_config.get("grad_clip", 1.0))
             ),
             mixed_precision=mixed_precision,
+            activation_checkpointing=activation_checkpointing,
             seed=args.seed,
         )
         result["dataset"] = {
