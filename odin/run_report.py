@@ -6,6 +6,8 @@ import math
 import statistics
 from pathlib import Path
 
+from odin.hashes import sha256_file
+
 
 class RunReportError(ValueError):
     """Raised when an experiment log cannot be interpreted safely."""
@@ -338,9 +340,7 @@ def main():
         records = load_metric_records(metrics_path)
         report = summarize_run(records, run_id=args.run_id)
         report["metrics_path"] = str(metrics_path)
-        report["metrics_sha256"] = __import__("hashlib").sha256(
-            metrics_path.read_bytes()
-        ).hexdigest()
+        report["metrics_sha256"] = sha256_file(metrics_path)
         _write_text_atomic(json_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
         _write_text_atomic(markdown_path, render_markdown(report))
     except (OSError, RunReportError, ValueError) as error:
