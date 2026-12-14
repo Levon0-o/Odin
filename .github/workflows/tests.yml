@@ -10,6 +10,7 @@ on:
       - feat/odin-4-reproducible-sampling
       - feat/odin-5-streaming-token-cache
       - feat/odin-6-hardware-benchmark
+      - feat/odin-7-first-pretraining
   pull_request:
     branches:
       - main
@@ -19,6 +20,8 @@ on:
       - feat/odin-3-corpus-audit
       - feat/odin-4-reproducible-sampling
       - feat/odin-5-streaming-token-cache
+      - feat/odin-6-hardware-benchmark
+      - feat/odin-7-first-pretraining
 
 concurrency:
   group: odin-tests-${{ github.ref }}
