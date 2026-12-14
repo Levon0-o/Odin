@@ -110,6 +110,37 @@ class TrainingPlanTests(unittest.TestCase):
                 target_steps=10,
             )
 
+    def test_training_config_rejects_mixed_precision_on_cpu_profile(self):
+        profile = sample_profile()
+        profile["device"] = "cpu"
+        with self.assertRaisesRegex(ValueError, "only valid for a CUDA profile"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
+    def test_training_config_rejects_invalid_optimizer_and_validation_settings(self):
+        profile = sample_profile()
+        profile["profile"]["learning_rate"] = 0.0
+        with self.assertRaisesRegex(ValueError, "learning_rate"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
+        profile = sample_profile()
+        with self.assertRaisesRegex(ValueError, "validation_fraction"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=1.0,
+            )
+
     def test_training_config_matches_measured_profile_and_plan(self):
         base = {
             "batch_size": 16,
