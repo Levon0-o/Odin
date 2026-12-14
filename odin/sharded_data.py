@@ -185,6 +185,13 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
             size=token_count,
             dtype=dtype,
         )
+        if dtype == torch.int32:
+            minimum_token = int(tokens.min().item())
+            maximum_token = int(tokens.max().item())
+            if minimum_token < 0 or maximum_token >= tokenizer.vocab_size:
+                raise ValueError(
+                    f"Token ID outside tokenizer vocabulary in shard: {relative_path}"
+                )
         loaded[split].append(tokens)
         observed[split] += token_count
 
