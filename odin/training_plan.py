@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 from odin.config import load_model_config
@@ -230,7 +231,7 @@ def main():
         ):
             raise ValueError("Profile tokenizer fingerprint does not match the active tokenizer.")
 
-        config = model_base
+        config = replace(model_base, vocab_size=tokenizer.vocab_size)
         observed_model = {
             "vocab_size": config.vocab_size,
             "context_length": config.context_length,
@@ -239,13 +240,10 @@ def main():
             "n_layers": config.n_layers,
             "dropout": config.dropout,
         }
-        observed_model["vocab_size"] = tokenizer.vocab_size
         for key, value in observed_model.items():
             if model.get(key) != value:
                 raise ValueError(f"Profile model {key} does not match --model-config.")
-        if model.get("parameter_count") != estimate_parameter_count(
-            type("ConfigView", (), observed_model)()
-        ):
+        if model.get("parameter_count") != estimate_parameter_count(config):
             raise ValueError("Profile model parameter count is inconsistent with --model-config.")
 
         train_data, _validation_data, dataset_info = load_sharded_token_splits(
