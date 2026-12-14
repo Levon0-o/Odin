@@ -240,6 +240,9 @@ def main():
         parser.error("--save-interval must be at least 1")
 
     mixed_precision = bool(training_config.get("mixed_precision", False)) and device == "cuda"
+    activation_checkpointing = training_config.get("activation_checkpointing", False)
+    if not isinstance(activation_checkpointing, bool):
+        parser.error("activation_checkpointing must be true or false in the training config.")
 
     train_settings = {
         "batch_size": batch_size,
@@ -249,6 +252,7 @@ def main():
         "grad_clip": grad_clip,
         "grad_accum_steps": grad_accum_steps,
         "mixed_precision": mixed_precision,
+        "activation_checkpointing": activation_checkpointing,
         "lr_schedule": "linear_warmup_cosine",
         "warmup_steps": warmup_steps,
         "lr_decay_steps": lr_decay_steps,
@@ -267,6 +271,7 @@ def main():
         f"to {min_learning_rate:.2e} by step {lr_decay_steps}"
     )
     print(f"Mixed precision: {'CUDA FP16' if mixed_precision else 'disabled'}")
+    print(f"Activation checkpointing: {'enabled' if activation_checkpointing else 'disabled'}")
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
     print(
@@ -281,6 +286,7 @@ def main():
         target_steps=target_steps,
         train_tokens=int(dataset_info.get("train_tokens", len(train_data))),
         validation_tokens=int(dataset_info.get("validation_tokens", len(val_data))),
+        activation_checkpointing=activation_checkpointing,
     )
     print(format_preflight_report(preflight_report))
     if train_target_mask is not None:
@@ -359,7 +365,14 @@ def main():
             parser.error("Tokenizer changed since the checkpoint was created.")
         if old_dataset.get("provenance_manifest_sha256") != dataset_info.get("provenance_manifest_sha256"):
             parser.error("Dataset provenance manifest changed since the checkpoint was created.")
-        if checkpoint_training.get("settings") != train_settings:
+        saved_settings = checkpoint_training.get("settings")
+        if not isinstance(saved_settings, dict):
+            parser.error("Checkpoint lacks valid training settings.")
+        saved_settings = dict(saved_settings)
+        # Older ODIN checkpoints predate the optional activation checkpoint
+        # setting. Treat their absent value as the disabled default.
+        saved_settings.setdefault("activation_checkpointing", False)
+        if saved_settings != train_settings:
             parser.error("Training settings differ from the checkpoint.")
         if int(checkpoint_training.get("seed", seed)) != seed:
             parser.error("Seed differs from the checkpoint.")
@@ -420,10 +433,20 @@ def main():
             loss_weight = supervised_targets / supervised_targets_per_update
             if scaler is not None:
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
-                    _, microbatch_loss = model(x, y, loss_mask=loss_mask)
+                    _, microbatch_loss = model(
+                        x,
+                        y,
+                        loss_mask=loss_mask,
+                        activation_checkpointing=activation_checkpointing,
+                    )
                 scaler.scale(microbatch_loss * loss_weight).backward()
             else:
-                _, microbatch_loss = model(x, y, loss_mask=loss_mask)
+                _, microbatch_loss = model(
+                    x,
+                    y,
+                    loss_mask=loss_mask,
+                    activation_checkpointing=activation_checkpointing,
+                )
                 (microbatch_loss * loss_weight).backward()
             accumulated_loss += microbatch_loss.detach() * loss_weight
 
