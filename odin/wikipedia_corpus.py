@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 API_URL = "https://en.wikipedia.org/w/api.php"
 LICENSE = "CC BY-SA 4.0"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
-USER_AGENT = "ODIN-TrainingCorpus/0.1 (local research project)"
+USER_AGENT = "ODIN-TrainingCorpus/0.1 (https://github.com/Levon0-o/Odin)"
 BATCH_SIZE = 20
 
 # A deliberately broad, English-language starter set. These are article
