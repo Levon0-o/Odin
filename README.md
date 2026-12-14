@@ -156,6 +156,16 @@ ODIN recomputes Transformer blocks during backpropagation instead of retaining a
 
 FP32 is the default. FP16 uses CUDA autocast and gradient scaling; BF16 uses CUDA autocast without GradScaler and is enabled only when the selected GPU reports BF16 support. In the training config, use `mixed_precision: true` for FP16 or `bfloat16: true` for BF16; never enable both. The profiler supports `--bfloat16` / `--no-bfloat16` and records the selected precision mode, while the training planner carries it into the generated config. See [docs/PRECISION_MODES.md](docs/PRECISION_MODES.md) for commands and limitations.
 
+### Inspect a training run (P9)
+
+After training, summarize the metrics log into JSON and Markdown:
+
+```powershell
+python -m odin.run_report --metrics runs/odin-pretrain/metrics.jsonl --output-json runs/odin-pretrain/report.json --output-markdown runs/odin-pretrain/report.md
+```
+
+By default, the report selects the last `run_id` in the metrics file; use `--run-id` to inspect a particular resumed or earlier run. It reports training/validation loss trends, best validation-loss step, generalization gap, throughput, memory, precision and activation-checkpointing settings. Use `--fail-on-warnings` to make mixed run settings or non-monotonic metric steps fail a CI/automation check. See [docs/RUN_DIAGNOSTICS.md](docs/RUN_DIAGNOSTICS.md) for interpretation and limitations.
+
 ### Run tests
 
 ```powershell
@@ -360,6 +370,7 @@ odin/
   profile.py           hardware-aware training throughput and CUDA memory profiler
   precision.py         validated FP32/FP16/BF16 mode and CUDA capability selection
   training_plan.py     verified profile-to-training budget and config generator
+  run_report.py        JSON/Markdown training loss, throughput and run-integrity report
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
