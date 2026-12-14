@@ -44,6 +44,23 @@ def _text(value: Any, name: str, limit: int, *, allow_empty: bool = False) -> st
     return value
 
 
+def _escape_markdown_text(value: str) -> str:
+    """Escape source-controlled labels before placing them in Markdown."""
+    return (
+        value.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\\", "&#92;")
+        .replace("[", "&#91;")
+        .replace("]", "&#93;")
+        .replace("(", "&#40;")
+        .replace(")", "&#41;")
+        .replace("`", "&#96;")
+        .replace("*", "&#42;")
+        .replace("_", "&#95;")
+    )
+
+
 def _report_dict(report: Any) -> Mapping[str, Any]:
     if hasattr(report, "to_dict") and callable(report.to_dict):
         report = report.to_dict()
@@ -175,13 +192,11 @@ class EvidenceSynthesis:
             lines.extend(["", "## Sources"])
             for evidence_id in used_ids:
                 source = source_map[evidence_id]
-                publisher = f" — {source.publisher}" if source.publisher else ""
-                published = f" ({source.published_at})" if source.published_at else ""
-                safe_title = (
-                    source.title.replace("\\", "\\\\")
-                    .replace("[", "\\[")
-                    .replace("]", "\\]")
-                )
+                publisher = f" — {safe_publisher}" if source.publisher else ""
+                published = f" ({safe_published})" if source.published_at else ""
+                safe_title = _escape_markdown_text(source.title)
+                safe_publisher = _escape_markdown_text(source.publisher)
+                safe_published = _escape_markdown_text(source.published_at)
                 safe_url = quote(
                     source.url,
                     safe=":/?#[]@!$&'*+,;=%",
