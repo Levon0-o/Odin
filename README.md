@@ -263,6 +263,17 @@ python -m odin.research_synthesize --report runs/research.json --checkpoint chec
 ```
 
 The brief defaults to 12 sources, 12 claims, 160 characters per excerpt and 1500 excerpt characters total. These limits can be adjusted with CLI arguments to fit the checkpoint's context window. Search snippets and failed inspections are excluded. Retrieved page text is treated as untrusted data, disputed claims must retain both sides of the evidence, and unknown or invented citation IDs are rejected. This validates citation provenance, not the truth of generated prose. The existing reasoning checkpoint is trained for plan generation, so a separate synthesis-trained checkpoint and evaluation set are required before relying on this capability.
+## Research synthesis training (P2)
+
+Reviewed report/synthesis pairs can be converted into ODIN's assistant-only instruction format. Each candidate must include a source and licence declaration plus explicit `use_allowed` and `privacy_reviewed` attestations. The converter validates the evidence brief and every source/claim/stance citation, rejects duplicate questions and held-out evaluation overlap, and writes a SHA-256 manifest.
+
+```powershell
+python -m odin.research_synthesis_data --input data/research_synthesis_train.jsonl --output data/research_synthesis_instructions.jsonl --evaluation data/research_synthesis_eval.example.jsonl
+python -m odin.tokenizer_train --input data/research_synthesis_instructions.jsonl --vocab-size 512 --output artifacts/research-synthesis-tokenizer.json
+python -m odin.train --data data/research_synthesis_instructions.jsonl --data-format instructions --model-config config/research-synthesis-model.json --training-config config/research-synthesis-training.json --tokenizer artifacts/research-synthesis-tokenizer.json --steps 2 --device cuda --dry-run
+```
+
+Only after a properly licensed base checkpoint with matching config/tokenizer exists should you replace the dry-run with a fine-tuning command using `--init-from`. The synthetic CI fixtures verify pipeline plumbing; they are not meaningful capability training data. The 4096-token config is a starting point, not a hardware-verified recommendation.
 ## Architecture
 
 ```text
@@ -283,6 +294,8 @@ odin/
   reasoning_eval.py   held-out structural reasoning benchmark runner
   reasoning_data.py   validated task/plan to instruction-dataset converter
   research_evidence.py provenance-preserving evidence briefs and citation-checked synthesis
+  research_synthesize.py local research synthesis CLI
+  research_synthesis_data.py reviewed synthesis-to-instruction dataset converter
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
