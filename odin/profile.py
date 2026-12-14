@@ -278,6 +278,16 @@ def main():
     parser.add_argument("--output", default="runs/training-profile.json")
     args = parser.parse_args()
 
+    output_path = Path(args.output).resolve()
+    protected_paths = {
+        Path(args.data).resolve(),
+        Path(args.model_config).resolve(),
+        Path(args.training_config).resolve(),
+        Path(args.tokenizer).resolve(),
+    }
+    if output_path in protected_paths:
+        parser.error("--output must not overwrite the dataset, model config, training config, or tokenizer.")
+
     try:
         training_config = json.loads(
             Path(args.training_config).read_text(encoding="utf-8")
@@ -363,7 +373,7 @@ def main():
             "tokenizer_sha256": tokenizer_fingerprint(tokenizer),
             "tokenizer_type": type(tokenizer).__name__,
         }
-        _write_json_atomic(args.output, result)
+        _write_json_atomic(output_path, result)
     except torch.cuda.OutOfMemoryError:
         parser.error(
             "CUDA ran out of memory during the profile. Reduce --batch-size or "
@@ -373,7 +383,7 @@ def main():
         parser.error(str(error))
 
     timing = result["profile"]
-    print(f"Profile report: {args.output}")
+    print(f"Profile report: {output_path}")
     print(f"Device: {result['device']} ({result['hardware'].get('gpu', {}).get('name') or result['hardware'].get('cpu')})")
     print(f"Parameters: {result['model']['parameter_count']:,}")
     print(
