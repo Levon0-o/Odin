@@ -130,6 +130,16 @@ python -m odin.profile --data data/token-shards/manifest.json --data-format shar
 
 The profiler reports GPU/CPU information, VRAM, parameter count, median and p95 optimizer-step time, token throughput and peak CUDA memory. It uses the training config by default; override the micro-batch and accumulation count to compare configurations. It does not automatically increase batch size and saves no checkpoint. See [docs/TRAINING_PROFILE.md](docs/TRAINING_PROFILE.md) for interpretation and limitations.
 
+### Generate a training budget (P6)
+
+After profiling the target hardware, generate a budget from that profile and the exact verified shard manifest:
+
+```powershell
+python -m odin.training_plan --profile runs/rtx-profile.json --dataset data/token-shards/manifest.json --tokenizer artifacts/tokenizer.json --model-config config/model.json --training-config config/training.json --target-epochs 1.0 --output runs/odin-pretrain-plan.json --training-config-output runs/odin-pretrain-config.json --checkpoint checkpoints/odin-pretrain.pt --metrics runs/odin-pretrain/metrics.jsonl
+```
+
+The planner checks that profile, model, tokenizer and shard manifest still match, then calculates optimizer steps, expected train-token exposures and median/p95 runtime estimates. It writes a separate training config matching the measured profile and records a PowerShell command to run after review. It does not start training or create a checkpoint. See [docs/TRAINING_PLAN.md](docs/TRAINING_PLAN.md) for interpretation and limitations.
+
 ### Run tests
 
 ```powershell
@@ -332,6 +342,7 @@ odin/
   shards.py            deterministic document-level token shard builder
   sharded_data.py      hash-verified memory-mapped datasets and uniform window sampler
   profile.py           hardware-aware training throughput and CUDA memory profiler
+  training_plan.py     verified profile-to-training budget and config generator
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
