@@ -384,7 +384,8 @@ def main():
 
     timing = result["profile"]
     print(f"Profile report: {output_path}")
-    print(f"Device: {result['device']} ({result['hardware'].get('gpu', {}).get('name') or result['hardware'].get('cpu')})")
+    hardware_name = (result["hardware"].get("gpu") or {}).get("name") or result["hardware"].get("cpu")
+    print(f"Device: {result['device']} ({hardware_name})")
     print(f"Parameters: {result['model']['parameter_count']:,}")
     print(
         f"Batch: {result['batch']['micro_batch_size']} x "
