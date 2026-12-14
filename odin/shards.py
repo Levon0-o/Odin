@@ -96,6 +96,8 @@ def select_document_split(documents, validation_fraction):
         )
     sizes = []
     for index, record in enumerate(documents):
+        if not isinstance(record, dict):
+            raise ValueError(f"Source document record {index} must be an object.")
         size = record.get("bytes")
         if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
             raise ValueError(f"Source document {index} has an invalid byte count.")
@@ -168,8 +170,9 @@ def build_token_shards(
                 "BPE tokenizer was fitted from a different corpus provenance manifest."
             )
         fitted_documents = tokenizer_metadata.get("training_document_paths")
-        train_paths = {record.get("path") for record in documents[:select_document_split(documents, validation_fraction)[0]]}
-        validation_paths = {record.get("path") for record in documents[select_document_split(documents, validation_fraction)[0]:]}
+        split_at = select_document_split(documents, validation_fraction)[0]
+        train_paths = {record["path"] for record in documents[:split_at]}
+        validation_paths = {record["path"] for record in documents[split_at:]}
         if (
             not isinstance(fitted_documents, list)
             or not fitted_documents
