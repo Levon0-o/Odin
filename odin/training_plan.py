@@ -392,7 +392,7 @@ def main():
                 "median_tokens_per_second": profile_report["profile"].get("median_tokens_per_second"),
                 "mixed_precision": profile_report.get("mixed_precision", False),
                 "bfloat16": profile_report.get("bfloat16", False),
-                "precision_mode": expected_precision_mode,
+                "precision_mode": ("bf16" if training_config["bfloat16"] else "fp16" if training_config["mixed_precision"] else "fp32"),
                 "activation_checkpointing": profile_report.get("activation_checkpointing", False),
             },
             "model": model,
