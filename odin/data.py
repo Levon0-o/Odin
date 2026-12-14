@@ -79,14 +79,23 @@ def load_and_split_data(path, tokenizer, context_length, validation_fraction=0.1
     return train_data, val_data, info
 
 
-def get_batch(data, batch_size, context_length, device):
-    """Sample aligned input/next-token target sequences as model-compatible int64 IDs."""
+def create_data_generator(seed):
+    """Create an independent CPU RNG dedicated to training-data sampling."""
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise TypeError("seed must be an integer.")
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(seed + 1)
+    return generator
+
+
+def get_batch(data, batch_size, context_length, device, generator=None):
+    """Sample aligned input/next-token sequences using an optional independent RNG."""
     max_start = len(data) - context_length - 1
     if max_start < 0:
         raise ValueError(
             f"Dataset has {len(data)} tokens; need at least {context_length + 1}."
         )
-    starts = torch.randint(0, max_start + 1, (batch_size,))
+    starts = torch.randint(0, max_start + 1, (batch_size,), generator=generator)
     offsets = torch.arange(context_length)
     indices = starts.unsqueeze(1) + offsets.unsqueeze(0)
     x = data[indices]
