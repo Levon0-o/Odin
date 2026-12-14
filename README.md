@@ -44,6 +44,7 @@ The training configuration supports:
 - `grad_accum_steps`: micro-batches per optimizer update; effective batch size is `batch_size × grad_accum_steps`.
 - Training preflight prints the exact model parameter count, effective batch, token workload, equivalent train-token passes, and a labelled lower bound for persistent FP32 training-state memory. On CUDA it also reports currently free VRAM; it warns when the lower bound alone exceeds that amount. This is not a full peak-memory prediction because activations and temporary workspaces depend on the workload and hardware.
 - `mixed_precision`: enable CUDA FP16 autocast and gradient scaling when a CUDA device is selected; CPU training remains full precision.
+- Training-batch sampling uses a separate checkpointed RNG, so evaluation batches do not shift the next training window after resume. Older checkpoints retain their legacy global-RNG sampling path.
 - `warmup_steps`: linear increase from zero to the base learning rate.
 - `lr_decay_steps`: fixed step at which cosine decay reaches its minimum.
 - `min_learning_rate`: lower bound after cosine decay.
@@ -162,6 +163,9 @@ python -m odin.train --data data/instructions.jsonl --data-format instructions -
 To fine-tune from random initialization instead, omit `--init-from`. Instruction fine-tuning is not a substitute for broad pretraining on a sufficiently large, diverse text corpus.
 
 ### Resume training
+
+New checkpoints preserve the dedicated training-data sampler state as well as model, optimizer, scaler, and global RNG state. This reproduces the next sampled training window after resume for both text pretraining and instruction fine-tuning. See [docs/REPRODUCIBLE_SAMPLING.md](docs/REPRODUCIBLE_SAMPLING.md) for the reproducibility boundary.
+
 
 ```powershell
 python -m odin.train --data data/corpus.txt --steps 600 --resume
