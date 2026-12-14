@@ -251,10 +251,10 @@ def build_token_shards(
         "source_provenance_path": str(provenance_file),
         "source_provenance_sha256": provenance_sha256,
         "source_corpus_sha256": provenance.get("output_sha256"),
-    "tokenizer_training_split_policy": (
-        tokenizer.metadata.get("training_split_policy")
-        if isinstance(tokenizer, ByteBPETokenizer) else "not_applicable_byte_tokenizer"
-    ),
+        "tokenizer_training_split_policy": (
+            tokenizer.metadata.get("training_split_policy")
+            if isinstance(tokenizer, ByteBPETokenizer) else "not_applicable_byte_tokenizer"
+        ),
         "tokenizer_sha256": fingerprint,
         "tokenizer_type": tokenizer.to_dict().get("type"),
         "vocab_size": tokenizer.vocab_size,
