@@ -218,7 +218,7 @@ class EvidenceSynthesisValidationTests(unittest.TestCase):
         brief = build_evidence_brief(report)
         synthesis = validate_evidence_synthesis(valid_synthesis(brief), brief)
         markdown = synthesis.render_markdown(brief)
-        self.assertIn(r"Source \[bad\]", markdown)
+        self.assertIn("Source &#91;bad&#93;&#40;https://evil.example&#41;", markdown)
         self.assertIn("%29", markdown)
         self.assertNotIn("](https://evil.example)", markdown)
 
