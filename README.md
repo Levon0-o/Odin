@@ -120,6 +120,16 @@ python -m odin.train --data data/token-shards/manifest.json --data-format shards
 
 The loader hash-verifies and memory-maps token shards, then copies only sampled batches to the selected device. Validation is held out by source document. The sampler uses ODIN's checkpointed PyTorch RNG state for deterministic continuation when the same shard manifest, tokenizer and training settings are reused. See [docs/SHARDED_TRAINING.md](docs/SHARDED_TRAINING.md) for details and limitations.
 
+### Profile training throughput and GPU memory (P5)
+
+Before a long run, measure the actual model, dataset and micro-batch on the target machine:
+
+```powershell
+python -m odin.profile --data data/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer artifacts/tokenizer.json --device cuda --warmup-steps 3 --measure-steps 10 --output runs/rtx-profile.json
+```
+
+The profiler reports GPU/CPU information, VRAM, parameter count, median and p95 optimizer-step time, token throughput and peak CUDA memory. It uses the training config by default; override the micro-batch and accumulation count to compare configurations. It does not automatically increase batch size and saves no checkpoint. See [docs/TRAINING_PROFILE.md](docs/TRAINING_PROFILE.md) for interpretation and limitations.
+
 ### Run tests
 
 ```powershell
@@ -321,6 +331,7 @@ odin/
   corpus_audit.py      corpus integrity verifier and quality-warning report
   shards.py            deterministic document-level token shard builder
   sharded_data.py      hash-verified memory-mapped datasets and uniform window sampler
+  profile.py           hardware-aware training throughput and CUDA memory profiler
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
