@@ -8,6 +8,7 @@ import torch
 from odin.corpus import build_corpus
 from odin.sharded_data import ShardedTokenDataset, load_sharded_token_splits
 from odin.shards import build_token_shards
+from odin.tokenizer_train import _training_text_from_provenance
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer
 
 
@@ -169,6 +170,63 @@ class ShardedTrainingTests(unittest.TestCase):
                 self.provenance, self.sources, self.tokenizer_path,
                 self.root / "bad-validation", validation_fraction=1.0,
                 max_shard_tokens=256, context_length=32,
+            )
+
+    def test_tokenizer_training_uses_only_training_documents(self):
+        training_text, document_paths, provenance_hash, provenance_label = (
+            _training_text_from_provenance(
+                self.provenance,
+                self.sources,
+                validation_fraction=0.2,
+                max_training_bytes=1_000_000,
+            )
+        )
+        self.assertEqual(document_paths, [
+            f"document-{index}.txt" for index in range(4)
+        ])
+        self.assertNotIn("Document 4 introduces", training_text)
+        self.assertEqual(provenance_hash, __import__("odin.hashes", fromlist=["sha256_file"]).sha256_file(self.provenance))
+        self.assertEqual(provenance_label, str(self.provenance.resolve()))
+
+        tokenizer = ByteBPETokenizer.train(
+            training_text,
+            vocab_size=280,
+            metadata={
+                "source_provenance_sha256": provenance_hash,
+                "training_split_policy": "final_documents_by_manifest_order",
+                "training_document_paths": document_paths,
+            },
+        )
+        tokenizer_path = self.root / "train-only-tokenizer.json"
+        tokenizer.save(tokenizer_path)
+        manifest = build_token_shards(
+            self.provenance,
+            self.sources,
+            tokenizer_path,
+            self.root / "bpe-shards",
+            validation_fraction=0.2,
+            max_shard_tokens=256,
+            context_length=32,
+        )
+        self.assertEqual(manifest["tokenizer_type"], "byte_bpe")
+        self.assertEqual(manifest["tokenizer_training_split_policy"], "final_documents_by_manifest_order")
+
+    def test_builder_rejects_bpe_tokenizer_without_train_only_provenance(self):
+        tokenizer = ByteBPETokenizer.train(
+            "generic tokenizer sample " * 20,
+            vocab_size=280,
+        )
+        tokenizer_path = self.root / "untracked-bpe.json"
+        tokenizer.save(tokenizer_path)
+        with self.assertRaisesRegex(ValueError, "must be fitted with --provenance"):
+            build_token_shards(
+                self.provenance,
+                self.sources,
+                tokenizer_path,
+                self.root / "rejected-bpe-shards",
+                validation_fraction=0.2,
+                max_shard_tokens=256,
+                context_length=32,
             )
 
     def test_source_change_after_corpus_build_is_rejected(self):
