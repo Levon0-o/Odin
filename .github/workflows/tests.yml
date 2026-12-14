@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - feat/odin-1-reasoning-runtime
+      - feat/odin-2-evidence-grounding
   pull_request:
     branches:
       - main
       - feat/odin-0-training-foundation
+      - feat/odin-1-reasoning-runtime
 
 concurrency:
   group: odin-tests-${{ github.ref }}
