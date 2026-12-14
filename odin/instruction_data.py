@@ -177,6 +177,7 @@ def load_instruction_dataset(
     seen_content_hashes = set()
     source_counts = {}
     example_counts = {"train": 0, "validation": 0}
+    padding_counts = {"train": 0, "validation": 0}
     line_count = 0
 
     with source_path.open("r", encoding="utf-8") as stream:
@@ -249,6 +250,7 @@ def load_instruction_dataset(
                 padding_length = minimum_window_length - len(example_mask)
                 tokens.extend([0] * padding_length)
                 mask.extend([0] * padding_length)
+                padding_counts[split_name] += padding_length
                 example_mask = mask[example_token_start:]
             local_starts = _valid_window_starts(example_mask, context_length)
             start_indices.extend(
@@ -300,8 +302,12 @@ def load_instruction_dataset(
         "train_examples": example_counts["train"],
         "validation_examples": example_counts["validation"],
         "total_tokens": len(train_tensor) + len(validation_tensor),
-        "train_tokens": len(train_tensor),
-        "validation_tokens": len(validation_tensor),
+        "train_tokens": len(train_tensor) - padding_counts["train"],
+        "validation_tokens": len(validation_tensor) - padding_counts["validation"],
+        "train_buffer_tokens": len(train_tensor),
+        "validation_buffer_tokens": len(validation_tensor),
+        "train_padding_tokens": padding_counts["train"],
+        "validation_padding_tokens": padding_counts["validation"],
         "train_assistant_target_tokens": int(train_mask_tensor.sum().item()),
         "validation_assistant_target_tokens": int(validation_mask_tensor.sum().item()),
         "train_windows": int(train_starts.numel()),
