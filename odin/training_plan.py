@@ -360,6 +360,15 @@ def main():
             "dataset_sha256": current_dataset_sha256,
             "tokenizer_sha256": tokenizer_fingerprint(tokenizer),
             "device": device,
+            "hardware": profile_report.get("hardware"),
+            "memory": profile_report.get("memory"),
+            "profile_measurement": {
+                "measurement_steps": profile_report["profile"].get("measurement_steps"),
+                "median_step_seconds": plan["median_step_seconds"],
+                "p95_step_seconds": plan["p95_step_seconds"],
+                "median_tokens_per_second": profile_report["profile"].get("median_tokens_per_second"),
+                "mixed_precision": profile_report.get("mixed_precision", False),
+            },
             "model": model,
             "dataset": {
                 "train_tokens": int(dataset_info["train_tokens"]),
