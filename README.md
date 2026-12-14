@@ -256,7 +256,13 @@ brief, synthesis = engine.synthesize(research_report)
 print(synthesis.render_markdown(brief))
 ```
 
-Search snippets and failed inspections are excluded. Retrieved page text is treated as untrusted data, disputed claims must retain both sides of the evidence, and unknown or invented citation IDs are rejected. This validates citation provenance, not the truth of generated prose. The existing reasoning checkpoint is trained for plan generation, so a separate synthesis-trained checkpoint and evaluation set are required before relying on this capability.
+For a saved ResearchEngine report, the CLI writes JSON and Markdown outputs:
+
+```powershell
+python -m odin.research_synthesize --report runs/research.json --checkpoint checkpoints/odin-research.pt --output runs/synthesis.json --markdown-output runs/synthesis.md --device cuda
+```
+
+The brief defaults to 12 sources, 12 claims, 160 characters per excerpt and 1500 excerpt characters total. These limits can be adjusted with CLI arguments to fit the checkpoint's context window. Search snippets and failed inspections are excluded. Retrieved page text is treated as untrusted data, disputed claims must retain both sides of the evidence, and unknown or invented citation IDs are rejected. This validates citation provenance, not the truth of generated prose. The existing reasoning checkpoint is trained for plan generation, so a separate synthesis-trained checkpoint and evaluation set are required before relying on this capability.
 ## Architecture
 
 ```text
