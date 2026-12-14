@@ -107,7 +107,7 @@ The auditor verifies that source files, corpus bytes, and provenance metadata st
 For larger corpora, train the tokenizer and build document-level token shards:
 
 ```powershell
-python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320 --output artifacts/tokenizer.json
+python -m odin.tokenizer_train --provenance data/corpus.txt.manifest.json --root data/raw --vocab-size 320 --output artifacts/tokenizer.json
 python -m odin.shards --provenance data/corpus.txt.manifest.json --root data/raw --tokenizer artifacts/tokenizer.json --output-dir data/token-shards --context-length 2048 --max-shard-tokens 1000000
 ```
 
