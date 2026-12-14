@@ -25,7 +25,7 @@ import torch
 from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
-from odin.data import load_and_split_data, get_batch
+from odin.data import create_data_generator, load_and_split_data, get_batch
 from odin.hashes import sha256_file
 from odin.instruction_data import get_instruction_batch, load_instruction_dataset
 from odin.metrics import append_metric
@@ -97,7 +97,8 @@ def _restore_rng_state(state):
 
 def _checkpoint_payload(
     model, optimizer, cfg, step, seed, device, dataset_info,
-    train_settings, metrics, parameter_count, run_id, tokenizer_data, scaler
+    train_settings, metrics, parameter_count, run_id, tokenizer_data, scaler,
+    data_generator,
 ):
     return {
         "model": model.state_dict(),
@@ -117,6 +118,11 @@ def _checkpoint_payload(
             "torch_version": str(torch.__version__),
             "run_id": run_id,
             "rng_state": _rng_state(),
+            # Separate from model/dropout and evaluation RNG so validation
+            # sampling cannot alter the next training batch after a resume.
+            "data_rng_state": (
+                data_generator.get_state() if data_generator is not None else None
+            ),
         },
     }
 
@@ -161,6 +167,7 @@ def main():
     seed = args.seed if args.seed is not None else int(training_config.get("seed", 42))
     random.seed(seed)
     torch.manual_seed(seed)
+    data_generator = create_data_generator(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
@@ -367,6 +374,14 @@ def main():
         run_id = checkpoint_training.get("run_id", run_id)
         last_metrics = checkpoint_training.get("metrics", {})
         _restore_rng_state(checkpoint_training["rng_state"])
+        saved_data_rng_state = checkpoint_training.get("data_rng_state")
+        if saved_data_rng_state is not None:
+            data_generator.set_state(saved_data_rng_state.cpu())
+        else:
+            # Backward compatibility: checkpoints created before the dedicated
+            # sampler RNG consumed the global torch RNG for training batches.
+            # Keep using that legacy stream so the next batch remains reproducible.
+            data_generator = None
         print(f"Resuming run {run_id} at step {start_step}")
 
     if target_steps <= start_step:
@@ -394,13 +409,17 @@ def main():
         supervised_targets_per_update = 0
         for _ in range(grad_accum_steps):
             if train_target_mask is None:
-                x, y = get_batch(train_data, batch_size, cfg.context_length, device)
+                x, y = get_batch(
+                    train_data, batch_size, cfg.context_length, device,
+                    generator=data_generator,
+                )
                 loss_mask = None
                 supervised_targets = y.numel()
             else:
                 x, y, loss_mask = get_instruction_batch(
                     train_data, train_target_mask, train_valid_starts,
                     batch_size, cfg.context_length, device,
+                    generator=data_generator,
                 )
                 supervised_targets = int(loss_mask.sum().item())
             microbatches.append((x, y, loss_mask, supervised_targets))
@@ -482,7 +501,8 @@ def main():
         if step % save_interval == 0 or step == target_steps:
             payload = _checkpoint_payload(
                 model, optimizer, cfg, step, seed, device, dataset_info,
-                train_settings, last_metrics, parameter_count, run_id, tokenizer_data, scaler
+                train_settings, last_metrics, parameter_count, run_id, tokenizer_data, scaler,
+                data_generator,
             )
             save_checkpoint(args.checkpoint, payload)
             print(f"Checkpoint saved at step {step}: {args.checkpoint}")
