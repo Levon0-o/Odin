@@ -10,6 +10,7 @@ on:
       - feat/odin-4-sharded-training
       - feat/odin-5-training-profiler
       - feat/odin-6-training-plan
+      - feat/odin-7-activation-checkpointing
   pull_request:
     branches:
       - main
@@ -19,6 +20,7 @@ on:
       - feat/odin-3-corpus-audit
       - feat/odin-4-sharded-training
       - feat/odin-5-training-profiler
+      - feat/odin-6-training-plan
 
 concurrency:
   group: odin-tests-${{ github.ref }}
@@ -76,6 +78,14 @@ jobs:
           python -m odin.training_plan --profile build/training-profile.json --dataset build/token-shards/manifest.json --tokenizer build/sharded-tokenizer.json --model-config config/model.json --training-config config/training.json --target-epochs 1.0 --output build/training-plan.json --training-config-output build/plan-training-config.json --checkpoint build/plan-pretrain.pt --metrics build/plan-metrics.jsonl
           test ! -e build/plan-pretrain.pt
           python -c "import json; report=json.load(open('build/training-plan.json', encoding='utf-8')); config=json.load(open('build/plan-training-config.json', encoding='utf-8')); assert report['plan']['target_steps'] > 0; assert report['dataset']['train_tokens'] > 0; assert report['device'] == 'cpu'; assert config['batch_size'] == 2; assert config['grad_accum_steps'] == 1; assert config['max_steps'] == report['plan']['target_steps']; assert 'python -m odin.train' in report['training_command_powershell']"
+      - name: Smoke-test activation checkpointing profile and trainer resume
+        run: |
+          python -m odin.profile --data build/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer build/sharded-tokenizer.json --device cpu --batch-size 2 --grad-accum-steps 1 --warmup-steps 1 --measure-steps 2 --activation-checkpointing --output build/activation-profile.json
+          python -c "import json; profile=json.load(open('build/activation-profile.json', encoding='utf-8')); assert profile['activation_checkpointing'] is True; assert profile['profile']['median_tokens_per_second'] > 0"
+          python -c "import json; config=json.load(open('config/training.json', encoding='utf-8')); config.update({'batch_size': 2, 'grad_accum_steps': 1, 'mixed_precision': False, 'activation_checkpointing': True, 'learning_rate': 0.0003, 'min_learning_rate': 0.00003, 'warmup_steps': 0, 'lr_decay_steps': 3, 'max_steps': 3, 'eval_interval': 1, 'eval_iters': 1, 'validation_fraction': 0.1, 'grad_clip': 1.0, 'seed': 19}); json.dump(config, open('build/activation-training.json', 'w', encoding='utf-8'))"
+          python -m odin.train --data build/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config build/activation-training.json --tokenizer build/sharded-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-activation.pt --metrics build/activation-metrics.jsonl --save-interval 1
+          python -m odin.train --data build/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config build/activation-training.json --tokenizer build/sharded-tokenizer.json --steps 3 --device cpu --checkpoint build/ci-activation.pt --metrics build/activation-metrics.jsonl --save-interval 1 --resume
+          python -c "from odin.checkpoint import load_checkpoint; checkpoint=load_checkpoint('build/ci-activation.pt'); assert checkpoint['training']['settings']['activation_checkpointing'] is True; assert checkpoint['training']['step'] == 3"
       - name: Smoke-test tokenizer, training, resume, and generation
         run: |
           python -m odin.tokenizer_train --input data/train.txt --vocab-size 280 --output artifacts/ci-tokenizer.json
