@@ -26,6 +26,7 @@ from odin.checkpoint import load_checkpoint, save_checkpoint
 from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.data import load_and_split_data, get_batch
+from odin.sharded_data import load_sharded_token_splits
 from odin.hashes import sha256_file
 from odin.instruction_data import get_instruction_batch, load_instruction_dataset
 from odin.metrics import append_metric
@@ -126,8 +127,8 @@ def main():
     parser.add_argument("--steps", type=int, default=None, help="Target total step, including resumed steps.")
     parser.add_argument("--data", default="data/train.txt")
     parser.add_argument(
-        "--data-format", choices=("text", "instructions"), default="text",
-        help="Use plain text pretraining data or assistant-masked conversation JSONL.",
+        "--data-format", choices=("text", "instructions", "shards"), default="text",
+        help="Use plain text, assistant-masked conversation JSONL, or a verified token-shard manifest.",
     )
     parser.add_argument("--model-config", default="config/model.json")
     parser.add_argument("--training-config", default="config/training.json")
@@ -188,6 +189,12 @@ def main():
             cfg.context_length,
             training_config.get("validation_fraction", 0.1),
         )
+    elif args.data_format == "shards":
+        train_data, val_data, dataset_info = load_sharded_token_splits(
+            args.data,
+            tokenizer,
+            cfg.context_length,
+        )
     else:
         (
             train_data, train_target_mask, train_valid_starts,
@@ -246,7 +253,7 @@ def main():
         "warmup_steps": warmup_steps,
         "lr_decay_steps": lr_decay_steps,
         "min_learning_rate": min_learning_rate,
-        "validation_fraction": float(training_config.get("validation_fraction", 0.1)),
+        "validation_fraction": float(dataset_info.get("validation_fraction", training_config.get("validation_fraction", 0.1))),
     }
 
     print(f"ODIN device: {device}")
