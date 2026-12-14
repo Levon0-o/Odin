@@ -60,7 +60,7 @@ STARTER_ARTICLES = (
 
 def _slug(title):
     slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")
-    return slug or "article"
+    return (slug[:72].rstrip("-") or "article")
 
 
 def _batches(items, size):
@@ -267,6 +267,7 @@ def main():
     parser.add_argument("--request-delay", type=float, default=1.0)
     parser.add_argument(
         "--accept-cc-by-sa-4.0",
+        dest="accept_cc_by_sa_4_0",
         action="store_true",
         help=(
             "Mark downloaded sources as approved for the corpus builder after "
@@ -281,7 +282,7 @@ def main():
             manifest_path=args.manifest,
             max_articles=args.max_articles,
             request_delay=args.request_delay,
-            accept_license=args.accept_cc_by_sa_4,
+            accept_license=args.accept_cc_by_sa_4_0,
             overwrite=args.overwrite,
         )
     except (OSError, ValueError, RuntimeError) as error:
