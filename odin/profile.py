@@ -17,7 +17,7 @@ from odin.core.model import OdinModel
 from odin.data import get_batch, load_and_split_data
 from odin.hashes import sha256_file
 from odin.optim import build_adamw_optimizer
-from odin.sharded_data import load_sharded_token_splits
+from odin.sharded_data import load_sharded_token_splits, tokenizer_fingerprint
 from odin.tokenizer import load_tokenizer
 
 
@@ -118,9 +118,10 @@ def benchmark_training(
         raise ValueError("CUDA was requested but is not available.")
 
     torch.manual_seed(seed)
-    if torch.cuda.is_available():
+    if device == "cuda":
         torch.cuda.manual_seed_all(seed)
 
+    hardware = _hardware_report(device)
     use_mixed_precision = bool(mixed_precision and device == "cuda")
     model = OdinModel(config).to(device)
     optimizer = build_adamw_optimizer(
@@ -223,7 +224,7 @@ def benchmark_training(
             "gradient_clip": grad_clip,
             **timing,
         },
-        "hardware": _hardware_report(device),
+        "hardware": hardware,
         "memory": memory,
         "measurement_scope": (
             "Timed steps include batch sampling, host-to-device transfer, forward/backward, "
@@ -359,10 +360,9 @@ def main():
             "storage_mode": dataset_info.get("storage_mode"),
             "train_shards": dataset_info.get("train_shards"),
             "validation_shards": dataset_info.get("validation_shards"),
-            "tokenizer_sha256": result["hardware"].get("tokenizer_sha256"),
+            "tokenizer_sha256": tokenizer_fingerprint(tokenizer),
+            "tokenizer_type": type(tokenizer).__name__,
         }
-        result["dataset"].pop("tokenizer_sha256", None)
-        result["hardware"]["tokenizer_type"] = type(tokenizer).__name__
         _write_json_atomic(args.output, result)
     except torch.cuda.OutOfMemoryError:
         parser.error(
