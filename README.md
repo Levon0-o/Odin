@@ -140,6 +140,18 @@ python -m odin.training_plan --profile runs/rtx-profile.json --dataset data/toke
 
 The planner checks that profile, model, tokenizer and shard manifest still match, then calculates optimizer steps, expected train-token exposures and median/p95 runtime estimates. It writes a separate training config matching the measured profile and records a PowerShell command to run after review. It does not start training or create a checkpoint. See [docs/TRAINING_PLAN.md](docs/TRAINING_PLAN.md) for interpretation and limitations.
 
+### Reduce activation memory during training (P7)
+
+For deeper models or longer contexts, optionally enable activation checkpointing in the training config:
+
+```json
+{
+  "activation_checkpointing": true
+}
+```
+
+ODIN recomputes Transformer blocks during backpropagation instead of retaining all their intermediate activations. This can lower activation memory while increasing compute time; it does not reduce parameter or optimizer-state memory. The default is disabled. Preflight reports the setting, the profiler can compare both modes with `--activation-checkpointing` / `--no-activation-checkpointing`, and the setting is locked into checkpoint resume metadata. See [docs/ACTIVATION_CHECKPOINTING.md](docs/ACTIVATION_CHECKPOINTING.md) for the trade-off and limitations.
+
 ### Run tests
 
 ```powershell
