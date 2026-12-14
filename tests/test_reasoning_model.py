@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import torch
 
+from odin.instruction_data import ASSISTANT_END_MARKER
 from odin.reasoning import PlanValidationError, ReasoningEngine, build_plan_prompt
 from odin.reasoning_model import (
     ContextBudgetError,
@@ -92,7 +93,9 @@ class OdinCheckpointPlanGeneratorTests(unittest.TestCase):
         return generator, fake_model
 
     def test_loads_local_checkpoint_and_generates_only_continuation(self):
-        generator, model = self.make_generator()
+        generator, model = self.make_generator(
+            response=valid_plan_text() + ASSISTANT_END_MARKER + "discarded trailing output"
+        )
         prompt = build_plan_prompt("Investigate a technical issue")
         output = generator(prompt)
         self.assertEqual(output, valid_plan_text())
@@ -100,6 +103,10 @@ class OdinCheckpointPlanGeneratorTests(unittest.TestCase):
         self.assertIsNotNone(model.loaded_state)
         self.assertEqual(model.generation_calls[0]["top_k"], 1)
         self.assertEqual(model.generation_calls[0]["temperature"], 1.0)
+        self.assertEqual(
+            model.generation_calls[0]["stop_sequences"],
+            [ByteTokenizer().encode(ASSISTANT_END_MARKER)],
+        )
 
     def test_adapter_integrates_with_reasoning_engine(self):
         generator, _model = self.make_generator()
