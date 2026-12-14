@@ -347,7 +347,7 @@ The benchmark measures valid synthesis rate, required-claim coverage, two-sided 
 
 ```text
 odin/
-  core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, attention KV cache
+  core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, KV cache, optional activation checkpointing
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   corpus_audit.py      corpus integrity verifier and quality-warning report
