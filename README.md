@@ -241,6 +241,22 @@ python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset
 ```
 
 The included reasoning configs are conservative starting values (2048-token context, small model, batch size 1), not hardware-verified recommendations. Run preflight and confirm available CUDA memory before full training. Short instruction conversations are right-padded with their padding masked out of the loss. Licence declarations are recorded, not independently verified; only include material whose terms permit model-training use. Synthetic CI fixtures test the pipeline and are not a capable training corpus.
+## Evidence-grounded research synthesis (P2)
+
+ODIN can now package the research engine's inspected claims into a bounded evidence brief. A future local checkpoint can draft a synthesis through an injected text generator, but the result is not accepted until every citation matches an inspected source, claim, and evidence stance from that exact report.
+
+```powershell
+# In Python, after obtaining a ResearchReport from ResearchEngine:
+from odin.research_evidence import ResearchSynthesisEngine
+from odin.reasoning_model import OdinCheckpointTextGenerator
+
+generator = OdinCheckpointTextGenerator("checkpoints/odin-research.pt", device="cuda")
+engine = ResearchSynthesisEngine(generator)
+brief, synthesis = engine.synthesize(research_report)
+print(synthesis.render_markdown(brief))
+```
+
+Search snippets and failed inspections are excluded. Retrieved page text is treated as untrusted data, disputed claims must retain both sides of the evidence, and unknown or invented citation IDs are rejected. This validates citation provenance, not the truth of generated prose. The existing reasoning checkpoint is trained for plan generation, so a separate synthesis-trained checkpoint and evaluation set are required before relying on this capability.
 ## Architecture
 
 ```text
@@ -260,6 +276,7 @@ odin/
   reasoning_model.py  local ODIN checkpoint adapter for plan generation
   reasoning_eval.py   held-out structural reasoning benchmark runner
   reasoning_data.py   validated task/plan to instruction-dataset converter
+  research_evidence.py provenance-preserving evidence briefs and citation-checked synthesis
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
