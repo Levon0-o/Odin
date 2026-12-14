@@ -6,7 +6,7 @@ a local-model adapter) and future task-execution modules.
 
 It does **not** make the current randomly initialized language model capable of
 reasoning, generate plans on its own, browse the web, run code, or execute tools.
-The current command-line interface validates a proposed plan only.
+The validation CLI checks supplied plans. A second CLI can ask a local ODIN checkpoint to propose a plan, then strictly validates its output.
 
 ## Plan contract
 
@@ -62,7 +62,8 @@ to run a tool.
 `ReasoningEngine` accepts an injected plan-generator adapter. It builds a
 model-facing prompt, receives a JSON proposal, checks that the proposal still
 addresses the original task, validates its structure, and returns review
-findings. No model backend is wired in yet.
+findings. `OdinCheckpointPlanGenerator` provides the local checkpoint adapter;
+its output is still subject to the same strict validation.
 
 The next integration stage should connect this adapter to an ODIN checkpoint
 and evaluate it on held-out planning tasks. JSON validity is not a reasoning
