@@ -172,8 +172,16 @@ class ReasoningDatasetConversionTests(unittest.TestCase):
         self.assertEqual(replaced["record_count"], len(self.tasks))
 
     def test_input_and_output_must_be_distinct(self):
-        with self.assertRaisesRegex(ReasoningDatasetError, "must be different"):
+        with self.assertRaisesRegex(ReasoningDatasetError, "must not be"):
             convert_reasoning_dataset(self.source, self.source, evaluation_path=self.evaluation)
+
+        manifest_collision = self.root / "instructions.jsonl.manifest.json"
+        with self.assertRaisesRegex(ReasoningDatasetError, "must not be"):
+            convert_reasoning_dataset(
+                manifest_collision,
+                self.output,
+                evaluation_path=self.evaluation,
+            )
 
     def test_evaluation_path_must_be_valid_and_distinct(self):
         with self.assertRaises(FileNotFoundError):
