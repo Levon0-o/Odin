@@ -4,7 +4,7 @@ import torch
 
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
-from odin.profile import benchmark_training, summarize_step_times
+from odin.profile import benchmark_training, summarize_step_times, validate_profile_output_path
 
 
 class ProfileSummaryTests(unittest.TestCase):
@@ -25,6 +25,17 @@ class ProfileSummaryTests(unittest.TestCase):
             summarize_step_times([0.1], tokens_per_step=0)
         with self.assertRaises(TypeError):
             summarize_step_times([0.1], tokens_per_step=True)
+
+
+class ProfileOutputPathTests(unittest.TestCase):
+    def test_output_path_must_not_overwrite_a_protected_input(self):
+        with self.assertRaisesRegex(ValueError, "must not overwrite"):
+            validate_profile_output_path("data/train.txt", ["data/train.txt"])
+
+    def test_output_path_is_resolved_and_returned(self):
+        output = validate_profile_output_path("runs/profile.json", ["data/train.txt"])
+        self.assertTrue(output.is_absolute())
+        self.assertEqual(output.name, "profile.json")
 
 
 class TrainingProfilerTests(unittest.TestCase):
