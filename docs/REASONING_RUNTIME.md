@@ -82,10 +82,22 @@ The adapter uses greedy decoding, returns only newly generated tokens, and rejec
 
 A useful planning checkpoint must be trained for structured-plan generation and have a sufficiently large context window. The current default model configuration has a 128-token context and cannot fit the full planning prompt. A randomly initialized or smoke-trained checkpoint should be expected to produce invalid output; the adapter's validation catches that rather than treating it as a valid plan.
 
+## Held-out evaluation
+
+`odin.reasoning_eval` runs a versioned JSONL benchmark against a local checkpoint. The example dataset is `data/reasoning_eval.example.jsonl`; it contains planning tasks and required step kinds, not target answers to train on.
+
+Example:
+
+    python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset data/reasoning_eval.example.jsonl --output runs/reasoning-eval.json --device cuda --max-new-tokens 1024
+
+The report records plan-validity rate, minimum-step compliance, required-kind coverage, verification rate, delivery rate, per-case failures, and SHA-256 fingerprints of the checkpoint and dataset. Keep benchmark cases out of the training corpus and compare checkpoints on the same held-out dataset version.
+
+These are structural planning metrics only. They do not grade factual accuracy, semantic reasoning, safety, feasibility, or whether the proposed steps actually solve the task. A high JSON-validity rate alone is not evidence of intelligence.
 ## Tests
 
 `tests/test_reasoning.py` covers validation, malformed proposals, DAG ordering,
 cycle detection, review findings, injected planner behavior, state transitions,
 retry behavior, and snapshot integrity. `tests/test_reasoning_model.py` covers
 local checkpoint loading, tokenizer/model compatibility, context-budget checks,
-generated-token extraction, and strict plan validation.
+generated-token extraction, and strict plan validation. `tests/test_reasoning_eval.py`
+covers benchmark loading, input validation, and aggregate metric calculations.
