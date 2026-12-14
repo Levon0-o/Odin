@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Sequence
 
 from odin.reasoning_model import OdinCheckpointTextGenerator
-from odin.research_evidence import ResearchSynthesisEngine
+from odin.research_evidence import DEFAULT_BRIEF_OPTIONS, ResearchSynthesisEngine
 
 
 def _validate_distinct_paths(*paths: str | Path) -> None:
@@ -43,10 +43,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--markdown-output", default="runs/research-synthesis.md")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--max-new-tokens", type=int, default=512)
-    parser.add_argument("--max-sources", type=int, default=12)
-    parser.add_argument("--max-claims", type=int, default=12)
-    parser.add_argument("--max-excerpt-chars", type=int, default=160)
-    parser.add_argument("--max-total-excerpt-chars", type=int, default=1_500)
+    parser.add_argument("--max-sources", type=int, default=DEFAULT_BRIEF_OPTIONS["max_sources"])
+    parser.add_argument("--max-claims", type=int, default=DEFAULT_BRIEF_OPTIONS["max_claims"])
+    parser.add_argument("--max-excerpt-chars", type=int, default=DEFAULT_BRIEF_OPTIONS["max_excerpt_chars"])
+    parser.add_argument("--max-total-excerpt-chars", type=int, default=DEFAULT_BRIEF_OPTIONS["max_total_excerpt_chars"])
     args = parser.parse_args(argv)
 
     report_path = Path(args.report)
