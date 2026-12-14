@@ -184,10 +184,7 @@ class EvidenceSynthesis:
                 )
                 safe_url = quote(
                     source.url,
-                    safe=":/?#[]@!                lines.append(
-                    f"- [{evidence_id}] [{source.title}]({source.url})"
-                    f"{publisher}{published}"
-                )'*+,;=%",
+                    safe=":/?#[]@!$&'*+,;=%",
                 ).replace("(", "%28").replace(")", "%29")
                 lines.append(
                     f"- [{evidence_id}] [{safe_title}]({safe_url})"
