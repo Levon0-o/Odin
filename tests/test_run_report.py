@@ -117,7 +117,10 @@ class RunReportTests(unittest.TestCase):
 
     def test_loader_rejects_malformed_json_and_missing_fields(self):
         malformed = self.root / "malformed.jsonl"
-        malformed.write_text('{"run_id": "x"}\n{bad json\n', encoding="utf-8")
+        malformed.write_text(
+            json.dumps(metric("run-x", 1, 2.0, 2.1, 100.0)) + "\\n{bad json\\n",
+            encoding="utf-8",
+        )
         with self.assertRaisesRegex(RunReportError, "invalid JSON"):
             load_metric_records(malformed)
 
@@ -146,7 +149,7 @@ class RunReportTests(unittest.TestCase):
         self.assertIn("Best validation loss: **2.00000** at step **2**", markdown)
         self.assertIn("final generalization gap", markdown)
         self.assertIn("Throughput and resources", markdown)
-        self.assertIn("does not establish factual accuracy", markdown)
+        self.assertIn("do not establish factual accuracy", markdown)
 
 
 if __name__ == "__main__":
