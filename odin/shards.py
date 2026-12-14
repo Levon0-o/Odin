@@ -167,6 +167,18 @@ def build_token_shards(
             raise ValueError(
                 "BPE tokenizer was fitted from a different corpus provenance manifest."
             )
+        fitted_documents = tokenizer_metadata.get("training_document_paths")
+        train_paths = {record.get("path") for record in documents[:select_document_split(documents, validation_fraction)[0]]}
+        validation_paths = {record.get("path") for record in documents[select_document_split(documents, validation_fraction)[0]:]}
+        if (
+            not isinstance(fitted_documents, list)
+            or not fitted_documents
+            or any(not isinstance(path, str) or not path for path in fitted_documents)
+        ):
+            raise ValueError("BPE tokenizer metadata must list its training source documents.")
+        fitted_paths = set(fitted_documents)
+        if not fitted_paths.issubset(train_paths) or fitted_paths.intersection(validation_paths):
+            raise ValueError("BPE tokenizer was fitted using documents outside the training split.")
     if isinstance(tokenizer, ByteTokenizer):
         typecode, storage_dtype = "B", "uint8"
     else:
