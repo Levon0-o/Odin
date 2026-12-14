@@ -11,14 +11,15 @@ and does **not** write training data.
    text (or an explicit `--depth` override).
 2. **Discovery** — asks a configured search provider (SearXNG JSON) for candidate
    URLs. Snippets are discovery hints only; they are never treated as evidence.
-3. **Access control** — checks robots.txt (when enabled) and applies a per-host
-   minimum delay before each request.
+3. **Access control** — always checks robots.txt (SSRF-safe fetch) and applies a
+   per-host minimum delay before each request. There is no ignore-robots switch.
 4. **Inspection** — fetches and parses public pages via `research_web.inspect_page`.
 5. **Claim extraction** — deterministic sentence selection and lexical linking of
    supporting / contradicting / mentioning evidence. Uncertain claims stay
    `unverified`.
-6. **Independence & contradictions** — lineage keys (host + content hash prefix)
-   prevent mirrored copies from counting as independent corroboration.
+6. **Independence & contradictions** — when a full content hash is available,
+   identical page text shares one lineage even across hosts, so mirrored or
+   syndicated copies are not counted as independent corroboration.
 7. **Structured report** — JSON object with plan, sources, claims, contradictions,
    synthesis, confidence rationale, limitations, and a full action log.
 8. **Optional memory** — when requested, sources and claims are stored in
@@ -51,7 +52,7 @@ from odin.research_searxng import SearXNGProvider
 from odin.research_rate import ResearchAccessController
 
 provider = SearXNGProvider("https://your-permitted-searxng.example")
-access = ResearchAccessController(min_delay_seconds=1.0, respect_robots=True)
+access = ResearchAccessController(min_delay_seconds=1.0)
 engine = ResearchEngine(provider, access=access)
 report = engine.run("Do birds count as living dinosaurs?", persist_memory=False)
 print(report.synthesis)
@@ -61,7 +62,7 @@ print(report.to_json())
 ## Safety boundaries
 
 - Read-only public HTTP(S) only (enforced by `research_web`).
-- robots.txt consulted by default; disallowed paths are skipped and logged.
+- robots.txt is always consulted via the same public-URL protections as page inspection; disallowed paths are skipped and logged.
 - Per-host rate limiting is always applied.
 - No login, form submission, paywall bypass, or JavaScript execution.
 - Search snippets never enter claim text or evidence excerpts.
@@ -83,8 +84,8 @@ print(report.to_json())
 
 - Claim extraction is heuristic (sentence + lexical overlap). It does not
   perform full coreference, citation-graph analysis, or expert source ranking.
-- Lineage is host + content-hash prefix; sophisticated syndication detection is
-  future work.
+- Lineage uses full content hashes when available; citation-graph syndication
+  detection remains future work.
 - No automatic primary-vs-secondary classification.
 - No scheduled re-checking yet (memory already supports `review_after` / expire).
 - Evaluation of report quality is manual; no research regression suite yet.
