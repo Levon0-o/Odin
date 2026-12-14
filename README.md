@@ -33,6 +33,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Runtime personality loader and a prototype interactive chat CLI.
 - Optional local SQLite conversation history, enabled only with `--save-history`; no automatic cloud sync.
 - A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
+- A corpus auditor that verifies source and output hashes, path containment, duplicate lineage, and exact corpus reconstruction; language-agnostic quality signals are reported separately as warnings.
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
@@ -91,6 +92,14 @@ python -m odin.corpus --root data/raw --manifest data/sources.json --output data
 ```
 
 ODIN normalizes Unicode and line endings, skips duplicate documents, writes `data/corpus.txt`, and creates a sidecar provenance manifest. It does not independently verify licences or grant permission. The raw source folder and generated corpus are excluded from Git by `.gitignore`.
+
+Audit the generated corpus before tokenizer training or a long pretraining run:
+
+```powershell
+python -m odin.corpus_audit --corpus data/corpus.txt --root data/raw --source-manifest data/sources.json --report runs/corpus-audit.json
+```
+
+The auditor verifies that source files, corpus bytes, and provenance metadata still agree. It flags short documents, repeated lines, replacement characters, and unexpected control characters for manual review. Use `--fail-on-warnings` to make quality warnings block CI. See [docs/CORPUS_AUDIT.md](docs/CORPUS_AUDIT.md) for checks and limitations.
 
 ### Run tests
 
@@ -290,6 +299,7 @@ odin/
   core/model.py       RoPE Transformer, RMSNorm, SwiGLU, tied embeddings, fused SDPA, attention KV cache
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
+  corpus_audit.py      corpus integrity verifier and quality-warning report
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
