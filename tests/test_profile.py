@@ -67,6 +67,8 @@ class TrainingProfilerTests(unittest.TestCase):
         self.assertEqual(report["device"], "cpu")
         self.assertFalse(report["mixed_precision"])
         self.assertTrue(report["activation_checkpointing"])
+        self.assertFalse(report["bfloat16"])
+        self.assertEqual(report["precision_mode"], "fp32")
         expected_parameters = sum(
             parameter.numel() for parameter in OdinModel(self.config).parameters()
         )
@@ -75,6 +77,15 @@ class TrainingProfilerTests(unittest.TestCase):
         self.assertEqual(report["batch"]["tokens_per_optimizer_step"], 32)
         self.assertGreater(report["profile"]["median_tokens_per_second"], 0)
         self.assertIsNone(report["memory"]["peak_cuda_allocated_bytes"])
+    def test_profile_rejects_bfloat16_on_cpu(self):
+        with self.assertRaisesRegex(ValueError, "requires CUDA"):
+            benchmark_training(
+                self.config,
+                self.tokens,
+                device="cpu",
+                bfloat16=True,
+            )
+
     def test_profile_rejects_non_boolean_activation_checkpointing(self):
         with self.assertRaises(TypeError):
             benchmark_training(
