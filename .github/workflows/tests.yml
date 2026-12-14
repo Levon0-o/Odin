@@ -6,7 +6,9 @@ on:
       - main
       - feat/odin-1-reasoning-runtime
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - feat/odin-0-training-foundation
 
 concurrency:
   group: odin-tests-${{ github.ref }}
