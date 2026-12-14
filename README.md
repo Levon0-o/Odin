@@ -18,6 +18,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Byte-level UTF-8 tokenizer (256 token IDs).
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
+- Optional chunked byte-BPE token-cache generation with source/tokenizer fingerprints and memory-mapped int32 loading, so repeated training runs do not need to re-tokenize the full corpus into RAM.
 - Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
 - Random parameter initialization with shared token embedding/output projection weights.
 - Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
@@ -115,6 +116,20 @@ python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320
 ```
 
 This writes `artifacts/tokenizer.json`. BPE training only sees the training prefix; the held-out tail is excluded from tokenizer fitting. If this file is absent, ODIN uses the built-in byte tokenizer.
+
+For larger BPE corpora, build a reusable disk-backed token cache:
+
+```powershell
+python -m odin.token_cache --data data/corpus.txt --tokenizer artifacts/tokenizer.json --output artifacts/corpus.tokens.i32 --chunk-bytes 8388608
+```
+
+Then use it during training:
+
+```powershell
+python -m odin.train --data data/corpus.txt --token-cache artifacts/corpus.tokens.i32 --tokenizer artifacts/tokenizer.json --steps 300
+```
+
+The cache is verified against the exact source bytes and tokenizer before training starts. The trainer memory-maps the compact int32 token stream. ByteTokenizer data already uses direct memory mapping and does not need a cache. See [docs/TOKEN_CACHE.md](docs/TOKEN_CACHE.md) for chunking, cache validation, and limitations.
 
 ### Check a training run before allocating the model
 
@@ -304,6 +319,7 @@ odin/
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   corpus_audit.py      corpus integrity verifier and quality-warning report
+  token_cache.py       chunked BPE token-cache builder and mmap loader
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage

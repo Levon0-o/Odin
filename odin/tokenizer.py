@@ -89,10 +89,28 @@ class ByteBPETokenizer:
 
         return cls(merges, metadata=metadata)
 
-    def encode_compact(self, text):
-        """Encode tokens into a compact uint32 buffer rather than Python int objects."""
+    @property
+    def max_token_bytes(self):
+        """Maximum raw-byte length represented by any vocabulary token."""
+        return max(len(piece) for piece in self._pieces)
+
+    def token_byte_length(self, token_id):
+        """Return the raw-byte length represented by one token ID."""
+        token_id = int(token_id)
+        if token_id < 0 or token_id >= self.vocab_size:
+            raise ValueError(f"Token ID out of range: {token_id}")
+        return len(self._pieces[token_id])
+
+    def encode_bytes_compact(self, data):
+        """Encode arbitrary UTF-8 bytes into compact uint32 token IDs.
+
+        This lower-level method is also used by the chunked token-cache writer,
+        which must preserve byte sequences when a chunk ends mid-codepoint.
+        """
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError("data must be bytes-like.")
         tokens = array("I")
-        tokens.extend(text.encode("utf-8"))
+        tokens.extend(data)
         for index, (left, right) in enumerate(self.merges):
             merged_id = self.base_vocab_size + index
             merged = array("I")
@@ -110,6 +128,12 @@ class ByteBPETokenizer:
                     cursor += 1
             tokens = merged
         return tokens
+
+    def encode_compact(self, text):
+        """Encode text into a compact uint32 buffer rather than Python int objects."""
+        if not isinstance(text, str):
+            raise TypeError("text must be a string.")
+        return self.encode_bytes_compact(text.encode("utf-8"))
 
     def encode(self, text):
         return list(self.encode_compact(text))
