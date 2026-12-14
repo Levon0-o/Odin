@@ -3,6 +3,7 @@ import unittest
 import torch
 
 from odin.config import ModelConfig
+from odin.core.model import OdinModel
 from odin.profile import benchmark_training, summarize_step_times
 
 
@@ -53,16 +54,14 @@ class TrainingProfilerTests(unittest.TestCase):
         )
         self.assertEqual(report["device"], "cpu")
         self.assertFalse(report["mixed_precision"])
-        self.assertEqual(report["model"]["parameter_count"], sum(
-            parameter.numel()
-            for parameter in __import__("odin.core.model", fromlist=["OdinModel"]).OdinModel(self.config).parameters()
-        ))
+        expected_parameters = sum(
+            parameter.numel() for parameter in OdinModel(self.config).parameters()
+        )
+        self.assertEqual(report["model"]["parameter_count"], expected_parameters)
         self.assertEqual(report["profile"]["measured_steps"], 2)
         self.assertEqual(report["batch"]["tokens_per_optimizer_step"], 32)
         self.assertGreater(report["profile"]["median_tokens_per_second"], 0)
         self.assertIsNone(report["memory"]["peak_cuda_allocated_bytes"])
-        self.assertIn("No checkpoint", "No checkpoint or model weights are saved by this command.")
-        
     def test_invalid_profile_settings_are_rejected_before_training(self):
         with self.assertRaises(ValueError):
             benchmark_training(
