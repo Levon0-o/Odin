@@ -179,8 +179,12 @@ def load_token_cache(cache_path, source_path, tokenizer):
         raise ValueError("Unsupported or malformed token-cache manifest.")
     if metadata.get("token_dtype") != TOKEN_DTYPE or metadata.get("byte_order") != TOKEN_BYTE_ORDER:
         raise ValueError("Token-cache dtype or byte order is unsupported.")
+    if metadata.get("source_bytes") != source.stat().st_size:
+        raise ValueError("Source text byte count does not match the token-cache manifest.")
     if metadata.get("source_sha256") != sha256_file(source):
         raise ValueError("Source text does not match the token cache's source fingerprint.")
+    if metadata.get("tokenizer_vocab_size") != tokenizer.vocab_size:
+        raise ValueError("Tokenizer vocabulary size does not match the token-cache manifest.")
     if metadata.get("tokenizer_sha256") != tokenizer_fingerprint(tokenizer):
         raise ValueError("Tokenizer does not match the token cache's vocabulary fingerprint.")
 
