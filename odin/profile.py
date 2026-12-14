@@ -240,6 +240,17 @@ def benchmark_training(
     }
 
 
+def validate_profile_output_path(output_path, protected_paths):
+    """Refuse to overwrite any source file consumed by the profiler."""
+    output = Path(output_path).resolve()
+    protected = {Path(path).resolve() for path in protected_paths}
+    if output in protected:
+        raise ValueError(
+            "--output must not overwrite the dataset, shard, model config, training config, or tokenizer."
+        )
+    return output
+
+
 def _write_json_atomic(path, payload):
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -285,8 +296,10 @@ def main():
         Path(args.training_config).resolve(),
         Path(args.tokenizer).resolve(),
     }
-    if output_path in protected_paths:
-        parser.error("--output must not overwrite the dataset, model config, training config, or tokenizer.")
+    try:
+        output_path = validate_profile_output_path(output_path, protected_paths)
+    except ValueError as error:
+        parser.error(str(error))
 
     try:
         training_config = json.loads(
@@ -313,11 +326,17 @@ def main():
                 validation_fraction,
             )
         else:
+            shard_manifest_path = Path(args.data).resolve()
             train_data, validation_data, dataset_info = load_sharded_token_splits(
-                args.data,
+                shard_manifest_path,
                 tokenizer,
                 config.context_length,
             )
+            shard_manifest = json.loads(shard_manifest_path.read_text(encoding="utf-8"))
+            for shard_record in shard_manifest.get("shards", []):
+                if isinstance(shard_record, dict) and isinstance(shard_record.get("path"), str):
+                    protected_paths.add((shard_manifest_path.parent / shard_record["path"]).resolve())
+            output_path = validate_profile_output_path(output_path, protected_paths)
 
         batch_size = (
             args.batch_size
