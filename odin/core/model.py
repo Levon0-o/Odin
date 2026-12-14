@@ -95,8 +95,28 @@ class CausalSelfAttention(nn.Module):
             v = torch.cat((past_value, v), dim=2)
 
         dropout_p = self.dropout.p if self.training else 0.0
-        if past_length == 0:
-            # Fused SDPA selects an optimized backend when the device/dtype supports it.
+        if x.device.type == "cpu":
+            # Use explicit attention on CPU. Some Windows CPU builds of PyTorch
+            # can crash inside the native SDPA kernel; this path is portable.
+            total_length = k.shape[2]
+            query_positions = torch.arange(
+                past_length, past_length + seq_len, device=x.device
+            )
+            key_positions = torch.arange(total_length, device=x.device)
+            causal_mask = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
+            scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+            scores = scores.masked_fill(
+                ~causal_mask.unsqueeze(0).unsqueeze(0),
+                torch.finfo(scores.dtype).min,
+            )
+            attention_weights = F.softmax(scores, dim=-1)
+            attention_weights = F.dropout(
+                attention_weights,
+                p=dropout_p,
+                training=self.training,
+            )
+            attended = torch.matmul(attention_weights, v)
+        elif past_length == 0:
             attended = F.scaled_dot_product_attention(
                 q,
                 k,
