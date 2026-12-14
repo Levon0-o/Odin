@@ -175,7 +175,8 @@ class ReasoningDatasetConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ReasoningDatasetError, "must not be"):
             convert_reasoning_dataset(self.source, self.source, evaluation_path=self.evaluation)
 
-        manifest_collision = self.root / "instructions.jsonl.manifest.json"
+        manifest_collision = self.output.with_suffix(self.output.suffix + ".manifest.json")
+        manifest_collision.write_text("{}", encoding="utf-8")
         with self.assertRaisesRegex(ReasoningDatasetError, "must not be"):
             convert_reasoning_dataset(
                 manifest_collision,
