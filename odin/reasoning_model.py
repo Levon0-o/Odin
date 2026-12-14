@@ -150,6 +150,16 @@ class OdinCheckpointPlanGenerator:
         return generated_text.split(ASSISTANT_END_MARKER, 1)[0].strip()
 
 
+class OdinCheckpointTextGenerator(OdinCheckpointPlanGenerator):
+    """Generic raw-text adapter for future validated ODIN output contracts.
+
+    The class returns generated text only. Callers must validate the output
+    against their own schema and provenance rules before displaying or using it.
+    """
+
+    pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Ask a local ODIN checkpoint to propose a structured plan."
