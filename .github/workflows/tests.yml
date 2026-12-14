@@ -75,3 +75,12 @@ jobs:
           python -m odin.tokenizer_train --input build/research-synthesis-instructions.jsonl --vocab-size 512 --output build/research-synthesis-tokenizer.json
           python -m odin.train --data build/research-synthesis-instructions.jsonl --data-format instructions --model-config config/research-synthesis-model.json --training-config config/research-synthesis-training.json --tokenizer build/research-synthesis-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-research-synthesis.pt --dry-run
           test ! -e build/ci-research-synthesis.pt
+          python -c "from odin.research_synthesis_eval import load_evaluation_cases; cases=load_evaluation_cases('data/research_synthesis_eval.example.jsonl'); assert len(cases) == 2; assert any(case.required_claim_ids for case in cases)"
+      - name: Smoke-test research synthesis data preparation and training preflight
+        run: |
+          python tests/create_research_synthesis_fixture.py build
+          python -m odin.research_synthesis_data --input build/research-synthesis-candidates.jsonl --output build/research-synthesis-instructions.jsonl --evaluation build/research-synthesis-evaluation.jsonl
+          test -f build/research-synthesis-instructions.jsonl.manifest.json
+          python -m odin.tokenizer_train --input build/research-synthesis-instructions.jsonl --vocab-size 512 --output build/research-synthesis-tokenizer.json
+          python -m odin.train --data build/research-synthesis-instructions.jsonl --data-format instructions --model-config config/research-synthesis-model.json --training-config config/research-synthesis-training.json --tokenizer build/research-synthesis-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-research-synthesis.pt --dry-run
+          test ! -e build/ci-research-synthesis.pt
