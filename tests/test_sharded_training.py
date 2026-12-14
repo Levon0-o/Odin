@@ -123,6 +123,23 @@ class ShardedTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "byte size|SHA-256"):
             load_sharded_token_splits(output / "manifest.json", self.tokenizer, 32)
 
+    def test_manifest_byte_count_and_storage_dtype_are_verified(self):
+        output, _ = self.build()
+        path = output / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["shards"][0]["bytes"] += 1
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "manifest byte count"):
+            load_sharded_token_splits(path, self.tokenizer, 32)
+
+        output, _ = self.build("wrong-dtype")
+        path = output / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["storage_dtype"] = "int32"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "tokenizer requires"):
+            load_sharded_token_splits(path, self.tokenizer, 32)
+
     def test_tokenizer_fingerprint_must_match_manifest(self):
         output, _ = self.build()
         different = ByteBPETokenizer.train("different tokenizer vocabulary " * 20, vocab_size=280)
