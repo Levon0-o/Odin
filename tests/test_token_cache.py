@@ -57,20 +57,22 @@ class StreamingTokenCacheTests(unittest.TestCase):
         cache = self.root / "source.i32"
         build_token_cache(self.source, self.tokenizer, cache, chunk_bytes=23)
         self.source.write_bytes(self.source.read_bytes() + b"changed")
-        with self.assertRaisesRegex(ValueError, "Source text does not match"):
+        with self.assertRaisesRegex(ValueError, "Source text byte count|Source text does not match"):
             load_token_cache(cache, self.source, self.tokenizer)
 
     def test_tokenizer_mismatch_invalidates_cache(self):
         cache = self.root / "source.i32"
         build_token_cache(self.source, self.tokenizer, cache, chunk_bytes=23)
         other = ByteBPETokenizer.train("completely different vocabulary material " * 40, vocab_size=320)
-        with self.assertRaisesRegex(ValueError, "Tokenizer does not match"):
+        with self.assertRaisesRegex(ValueError, "Tokenizer vocabulary size|Tokenizer does not match"):
             load_token_cache(cache, self.source, other)
 
     def test_cache_tampering_is_detected(self):
         cache = self.root / "source.i32"
         build_token_cache(self.source, self.tokenizer, cache, chunk_bytes=23)
-        cache.write_bytes(cache.read_bytes()[:-4] + b"\x00\x00\x00\x00")
+        corrupted = bytearray(cache.read_bytes())
+        corrupted[0] ^= 0xFF
+        cache.write_bytes(corrupted)
         with self.assertRaisesRegex(ValueError, "Token-cache file size|SHA-256"):
             load_token_cache(cache, self.source, self.tokenizer)
 
