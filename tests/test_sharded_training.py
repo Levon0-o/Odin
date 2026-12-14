@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 
 from odin.corpus import build_corpus
+from odin.hashes import sha256_file
 from odin.sharded_data import ShardedTokenDataset, load_sharded_token_splits
 from odin.shards import build_token_shards
 from odin.tokenizer_train import _training_text_from_provenance
@@ -85,6 +86,20 @@ class ShardedTrainingTests(unittest.TestCase):
         self.assertTrue(torch.equal(y[:, :-1], x[:, 1:]))
         self.assertEqual(x.dtype, torch.long)
         self.assertEqual(y.dtype, torch.long)
+
+    def test_sampler_replays_after_restoring_torch_rng_state(self):
+        output, _ = self.build()
+        train, _, _ = load_sharded_token_splits(
+            output / "manifest.json", self.tokenizer, context_length=32
+        )
+        torch.manual_seed(991)
+        train.get_batch(batch_size=4, context_length=32, device="cpu")
+        saved_rng = torch.get_rng_state()
+        expected = train.get_batch(batch_size=8, context_length=32, device="cpu")
+        torch.set_rng_state(saved_rng)
+        replayed = train.get_batch(batch_size=8, context_length=32, device="cpu")
+        self.assertTrue(torch.equal(expected[0], replayed[0]))
+        self.assertTrue(torch.equal(expected[1], replayed[1]))
 
     def test_shard_windows_never_cross_file_boundaries(self):
         dataset = ShardedTokenDataset(
@@ -185,7 +200,7 @@ class ShardedTrainingTests(unittest.TestCase):
             f"document-{index}.txt" for index in range(4)
         ])
         self.assertNotIn("Document 4 introduces", training_text)
-        self.assertEqual(provenance_hash, __import__("odin.hashes", fromlist=["sha256_file"]).sha256_file(self.provenance))
+        self.assertEqual(provenance_hash, sha256_file(self.provenance))
         self.assertEqual(provenance_label, str(self.provenance.resolve()))
 
         tokenizer = ByteBPETokenizer.train(
