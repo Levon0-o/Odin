@@ -174,7 +174,7 @@ def build_token_shards(
     if array.array(typecode).itemsize != (1 if typecode == "B" else 4):
         raise RuntimeError("This platform does not provide the required token storage width.")
 
-    split_index, validation_source_bytes = _select_document_split(
+    split_index, validation_source_bytes = select_document_split(
         documents, validation_fraction
     )
     train_documents = documents[:split_index]
