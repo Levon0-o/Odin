@@ -67,3 +67,11 @@ jobs:
           python -m odin.tokenizer_train --input build/reasoning-instructions.jsonl --vocab-size 512 --output build/reasoning-tokenizer.json
           python -m odin.train --data build/reasoning-instructions.jsonl --data-format instructions --model-config config/reasoning-model.json --training-config config/reasoning-training.json --tokenizer build/reasoning-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-reasoning.pt --dry-run
           test ! -e build/ci-reasoning.pt
+      - name: Smoke-test research synthesis data preparation and training preflight
+        run: |
+          python tests/create_research_synthesis_fixture.py build
+          python -m odin.research_synthesis_data --input build/research-synthesis-candidates.jsonl --output build/research-synthesis-instructions.jsonl --evaluation build/research-synthesis-evaluation.jsonl
+          test -f build/research-synthesis-instructions.jsonl.manifest.json
+          python -m odin.tokenizer_train --input build/research-synthesis-instructions.jsonl --vocab-size 512 --output build/research-synthesis-tokenizer.json
+          python -m odin.train --data build/research-synthesis-instructions.jsonl --data-format instructions --model-config config/research-synthesis-model.json --training-config config/research-synthesis-training.json --tokenizer build/research-synthesis-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-research-synthesis.pt --dry-run
+          test ! -e build/ci-research-synthesis.pt
