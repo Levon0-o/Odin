@@ -229,7 +229,7 @@ class RateLimitTests(unittest.TestCase):
         self.assertGreaterEqual(t1, 0.04)
 
     def test_access_controller_blocks_when_robots_disallow(self):
-        controller = ResearchAccessController(min_delay_seconds=0.0, respect_robots=True)
+        controller = ResearchAccessController(min_delay_seconds=0.0)
 
         class FakeRobots:
             def can_fetch(self, url):
