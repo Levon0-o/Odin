@@ -49,11 +49,6 @@ def main(argv: list[str] | None = None) -> int:
         help="Minimum seconds between requests to the same host (default: 1.0).",
     )
     parser.add_argument(
-        "--ignore-robots",
-        action="store_true",
-        help="Do not consult robots.txt (not recommended).",
-    )
-    parser.add_argument(
         "--persist-memory",
         action="store_true",
         help="Optionally write inspected sources and claims to research memory.",
@@ -90,7 +85,6 @@ def main(argv: list[str] | None = None) -> int:
     provider = SearXNGProvider(args.searxng)
     access = ResearchAccessController(
         min_delay_seconds=args.min_delay,
-        respect_robots=not args.ignore_robots,
     )
     memory = None
     if args.persist_memory:
@@ -101,7 +95,6 @@ def main(argv: list[str] | None = None) -> int:
         access=access,
         memory=memory,
         min_delay_seconds=args.min_delay,
-        respect_robots=not args.ignore_robots,
     )
 
     try:
