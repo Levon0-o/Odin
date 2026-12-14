@@ -257,6 +257,32 @@ def prepare_corpus(
     }
 
 
+
+def approve_manifest(manifest_path="data/sources.json"):
+    """Approve an existing Wikipedia manifest after the user reviews its terms."""
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Source manifest does not exist: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    sources = payload.get("sources")
+    if payload.get("license") != LICENSE or not isinstance(sources, list) or not sources:
+        raise ValueError("Manifest is not a valid Wikipedia CC BY-SA 4.0 manifest.")
+    for source in sources:
+        if not isinstance(source, dict) or source.get("license") != LICENSE:
+            raise ValueError("Manifest contains a source with an unexpected license.")
+        source_url = source.get("source")
+        if not isinstance(source_url, str) or not source_url.startswith("https://en.wikipedia.org/"):
+            raise ValueError("Manifest contains a source without a valid Wikipedia URL.")
+    for source in sources:
+        source["use_allowed"] = True
+    payload["approval"] = {
+        "license": LICENSE,
+        "approved_at": datetime.now(timezone.utc).isoformat(),
+        "method": "explicit local approval after license and page review",
+    }
+    _write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\\n")
+    return len(sources)
+
 def main():
     parser = argparse.ArgumentParser(
         description="Download a traceable English Wikipedia starter corpus for ODIN."
@@ -275,7 +301,19 @@ def main():
         ),
     )
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--approve-existing",
+        action="store_true",
+        help="Approve an existing manifest after license review; does not download data.",
+    )
     args = parser.parse_args()
+    if args.approve_existing:
+        try:
+            count = approve_manifest(args.manifest)
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            parser.error(str(error))
+        print(f"Approved {count} sources in {args.manifest}")
+        return
     try:
         report = prepare_corpus(
             output_root=args.output_root,
