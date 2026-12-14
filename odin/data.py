@@ -3,6 +3,7 @@ from pathlib import Path
 import torch
 
 from odin.tokenizer import ByteBPETokenizer, ByteTokenizer
+from odin.sharded_data import ShardedTokenDataset
 
 
 def split_token_data(tokens, context_length, validation_fraction=0.1):
@@ -80,6 +81,8 @@ def load_and_split_data(path, tokenizer, context_length, validation_fraction=0.1
 
 
 def get_batch(data, batch_size, context_length, device):
+    if isinstance(data, ShardedTokenDataset):
+        return data.get_batch(batch_size, context_length, device)
     """Sample aligned input/next-token target sequences as model-compatible int64 IDs."""
     max_start = len(data) - context_length - 1
     if max_start < 0:
