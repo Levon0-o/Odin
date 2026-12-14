@@ -87,8 +87,10 @@ def convert_reasoning_dataset(
 
     if not source.is_file():
         raise FileNotFoundError(f"Reasoning source dataset not found: {source}")
-    if source.resolve() == destination.resolve():
-        raise ReasoningDatasetError("Input and output paths must be different.")
+    if source.resolve() in {destination.resolve(), manifest_path.resolve()}:
+        raise ReasoningDatasetError(
+            "Input must not be the instruction output or its provenance manifest."
+        )
     if evaluation_path is not None:
         evaluation = Path(evaluation_path)
         if not evaluation.is_file():
