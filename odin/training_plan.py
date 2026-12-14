@@ -177,6 +177,17 @@ def build_training_config(base_config, profile_report, plan, validation_fraction
         raise ValueError("Profile activation_checkpointing must be a boolean.")
     if mixed_precision and profile_report.get("device") != "cuda":
         raise ValueError("Mixed precision is only valid for a CUDA profile.")
+    expected_precision_mode = (
+        "bf16" if bfloat16 else "fp16" if mixed_precision else "fp32"
+    )
+    reported_precision_mode = profile_report.get("precision_mode")
+    if (
+        reported_precision_mode is not None
+        and reported_precision_mode != expected_precision_mode
+    ):
+        raise ValueError(
+            "Profile precision_mode does not match its FP16/BF16 settings."
+        )
 
     result = dict(base_config)
     min_learning_rate = float(result.get("min_learning_rate", learning_rate * 0.1))
@@ -381,7 +392,7 @@ def main():
                 "median_tokens_per_second": profile_report["profile"].get("median_tokens_per_second"),
                 "mixed_precision": profile_report.get("mixed_precision", False),
                 "bfloat16": profile_report.get("bfloat16", False),
-                "precision_mode": profile_report.get("precision_mode", "fp32"),
+                "precision_mode": expected_precision_mode,
                 "activation_checkpointing": profile_report.get("activation_checkpointing", False),
             },
             "model": model,
