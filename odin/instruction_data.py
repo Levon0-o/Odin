@@ -235,6 +235,17 @@ def load_instruction_dataset(
             # Never create a sample whose input/target window crosses into another
             # conversation, even though examples share one compact backing buffer.
             example_mask = mask[example_token_start:]
+            # Short conversations are right-padded to one full context window.
+            # The causal model cannot attend backwards from real tokens into
+            # this padding, and the zero loss mask prevents padded positions
+            # from contributing targets. This lets concise examples train at
+            # larger model context lengths without dropping them.
+            minimum_window_length = context_length + 1
+            if len(example_mask) < minimum_window_length:
+                padding_length = minimum_window_length - len(example_mask)
+                tokens.extend([0] * padding_length)
+                mask.extend([0] * padding_length)
+                example_mask = mask[example_token_start:]
             local_starts = _valid_window_starts(example_mask, context_length)
             start_indices.extend(
                 example_token_start + int(start) for start in local_starts.tolist()
