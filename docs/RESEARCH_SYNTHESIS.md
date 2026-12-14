@@ -105,9 +105,19 @@ Each citation has claim_id, evidence_id, and stance (supports, contradicts, or
 mentions). All three must match a relationship in the research report. Unknown
 or invented source identifiers are rejected.
 
+## Held-out evaluation
+
+The evaluation JSONL format contains `id`, `report`, `required_claim_ids`, and `require_uncertainty`. It checks that a checkpoint can produce valid synthesis JSON, cite required claims, preserve both sides of any disputed claim it cites, and state uncertainty when the case requires it.
+
+Run the held-out benchmark after training:
+
+    python -m odin.research_synthesis_eval --checkpoint checkpoints/odin-research.pt --dataset data/research_synthesis_eval.example.jsonl --output runs/research-synthesis-eval.json --device cuda
+
+The report records checkpoint and dataset SHA-256 fingerprints plus valid-synthesis rate, required-claim coverage, disputed-claim compliance, uncertainty compliance, citations, and per-case failures. These are structural/evidence-link metrics, not a judgement of factual accuracy or semantic quality. Keep evaluation reports and questions out of the training candidates.
 ## Tests
 
 tests/test_research_evidence.py checks source filtering, source URL validation,
 lineage preservation, excerpt limits, prompt trust boundaries, citation
 integrity, contradiction handling, and safe Markdown rendering. `tests/test_research_synthesize.py`
-checks the CLI's input/output path collision protections.
+checks the CLI's input/output path collision protections. `tests/test_research_synthesis_eval.py`
+checks held-out case validation and structural evaluation metrics.
