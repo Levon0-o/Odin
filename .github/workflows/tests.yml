@@ -2,19 +2,21 @@ name: ODIN tests
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feat/odin-1-reasoning-runtime
   pull_request:
     branches: [main]
 
 concurrency:
-  group: odin-tests-${{ github.ref }}
+  group: odin-tests-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   tests:
     runs-on: ubuntu-latest
     env:
-      ODIN_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libodin_native.so
+      ODIN_NATIVE_LIBRARY: \${{ github.workspace }}/build/native/libodin_native.so
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
