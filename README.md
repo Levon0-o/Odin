@@ -34,6 +34,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Optional local SQLite conversation history, enabled only with `--save-history`; no automatic cloud sync.
 - A corpus builder that records source paths, declared licences, hashes, deduplicates normalized documents, and requires explicit permitted-use confirmation.
 - A corpus auditor that verifies source and output hashes, path containment, duplicate lineage, and exact corpus reconstruction; language-agnostic quality signals are reported separately as warnings.
+- A token-shard builder and memory-mapped sampler for large pretraining corpora, with document-level train/validation separation and hash-verified shard manifests.
 - CI builds and loads the native library, checks native/PyTorch numerical parity, and smoke-tests tokenizer training, model training, checkpoint resume, text generation and held-out evaluation.
 
 The included `data/train.txt` is a tiny smoke-test corpus. It verifies the pipeline only; it is not sufficient to produce a capable assistant. The chat interface is an integration scaffold, not evidence that the current randomly initialized/smoke-trained model can follow instructions.
@@ -100,6 +101,24 @@ python -m odin.corpus_audit --corpus data/corpus.txt --root data/raw --source-ma
 ```
 
 The auditor verifies that source files, corpus bytes, and provenance metadata still agree. It flags short documents, repeated lines, replacement characters, and unexpected control characters for manual review. Use `--fail-on-warnings` to make quality warnings block CI. See [docs/CORPUS_AUDIT.md](docs/CORPUS_AUDIT.md) for checks and limitations.
+
+### Prepare sharded training data (P4)
+
+For larger corpora, train the tokenizer and build document-level token shards:
+
+```powershell
+python -m odin.tokenizer_train --provenance data/corpus.txt.manifest.json --root data/raw --vocab-size 320 --output artifacts/tokenizer.json
+python -m odin.shards --provenance data/corpus.txt.manifest.json --root data/raw --tokenizer artifacts/tokenizer.json --output-dir data/token-shards --context-length 2048 --max-shard-tokens 1000000
+```
+
+Train using the generated manifest, after running preflight:
+
+```powershell
+python -m odin.train --data data/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer artifacts/tokenizer.json --steps 300 --dry-run
+python -m odin.train --data data/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer artifacts/tokenizer.json --steps 300 --checkpoint checkpoints/odin-pretrain.pt
+```
+
+The loader hash-verifies and memory-maps token shards, then copies only sampled batches to the selected device. Validation is held out by source document. The sampler uses ODIN's checkpointed PyTorch RNG state for deterministic continuation when the same shard manifest, tokenizer and training settings are reused. See [docs/SHARDED_TRAINING.md](docs/SHARDED_TRAINING.md) for details and limitations.
 
 ### Run tests
 
@@ -300,6 +319,8 @@ odin/
   checkpoint.py       atomic save and safe checkpoint loading
   corpus.py            licensed-source corpus builder and provenance sidecar
   corpus_audit.py      corpus integrity verifier and quality-warning report
+  shards.py            deterministic document-level token shard builder
+  sharded_data.py      hash-verified memory-mapped datasets and uniform window sampler
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
