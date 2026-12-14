@@ -195,13 +195,18 @@ def convert_reasoning_dataset(
             )
         seen_conversations.add(conversation_hash)
 
-        instruction_record = validate_instruction_record({
-            "id": example_id,
-            "source": source_name,
-            "license": license_name,
-            "use_allowed": True,
-            "messages": messages,
-        }, line_number)
+        try:
+            instruction_record = validate_instruction_record({
+                "id": example_id,
+                "source": source_name,
+                "license": license_name,
+                "use_allowed": True,
+                "messages": messages,
+            }, line_number)
+        except (TypeError, ValueError) as exc:
+            raise ReasoningDatasetError(
+                f"Line {line_number} ({example_id}) has an invalid instruction record: {exc}"
+            ) from exc
         # validate_instruction_record normalizes the training fields but its
         # normalized return value omits this permission attestation.
         instruction_record["use_allowed"] = True
