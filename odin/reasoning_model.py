@@ -15,6 +15,7 @@ import torch
 from odin.checkpoint import load_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
+from odin.instruction_data import ASSISTANT_END_MARKER
 from odin.reasoning import (
     ReasoningEngine,
     build_plan_prompt,
@@ -137,6 +138,7 @@ class OdinCheckpointPlanGenerator:
                 max_new_tokens=generation_budget,
                 temperature=1.0,
                 top_k=1,
+                stop_sequences=[self.tokenizer.encode(ASSISTANT_END_MARKER)],
             )
 
         if output.ndim != 2 or output.shape[0] != 1 or output.shape[1] < len(prompt_ids):
@@ -144,7 +146,8 @@ class OdinCheckpointPlanGenerator:
         generated_ids = output[0, len(prompt_ids):].tolist()
         if not generated_ids:
             raise ReasoningModelError("ODIN model generated no response tokens.")
-        return self.tokenizer.decode(generated_ids).strip()
+        generated_text = self.tokenizer.decode(generated_ids)
+        return generated_text.split(ASSISTANT_END_MARKER, 1)[0].strip()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
