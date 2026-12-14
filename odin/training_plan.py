@@ -7,6 +7,7 @@ from pathlib import Path
 
 from odin.config import load_model_config
 from odin.hashes import sha256_file
+from odin.preflight import estimate_parameter_count
 from odin.sharded_data import load_sharded_token_splits, tokenizer_fingerprint
 from odin.tokenizer import load_tokenizer
 
@@ -122,6 +123,8 @@ def build_training_config(base_config, profile_report, plan, validation_fraction
     result = dict(base_config)
     learning_rate = float(profile["learning_rate"])
     min_learning_rate = float(result.get("min_learning_rate", learning_rate * 0.1))
+    if not math.isfinite(min_learning_rate) or min_learning_rate < 0:
+        raise ValueError("Base min_learning_rate must be finite and non-negative.")
     result.update({
         "batch_size": int(batch["micro_batch_size"]),
         "grad_accum_steps": int(batch["gradient_accumulation_steps"]),
@@ -193,11 +196,22 @@ def main():
         Path(args.checkpoint).resolve(),
         Path(args.metrics).resolve(),
     }
+    checkpoint_path = Path(args.checkpoint).resolve()
+    metrics_path = Path(args.metrics).resolve()
+    if checkpoint_path == metrics_path:
+        parser.error("--checkpoint and --metrics must be different files.")
     if plan_output in protected or config_output in protected:
         parser.error("Plan outputs must not overwrite the profile, dataset, tokenizer, configs, checkpoint, or metrics.")
 
     try:
         profile_report = json.loads(profile_path.read_text(encoding="utf-8"))
+        if not isinstance(profile_report, dict):
+            raise ValueError("Profile report must be a JSON object.")
+        profile_dataset = profile_report.get("dataset")
+        if not isinstance(profile_dataset, dict):
+            raise ValueError("Profile report is missing dataset metadata.")
+        if profile_dataset.get("format") != "shards":
+            raise ValueError("Training plans currently require a profile created from sharded data.")
         base_training_config = json.loads(
             base_training_config_path.read_text(encoding="utf-8")
         )
@@ -211,7 +225,7 @@ def main():
         if model.get("vocab_size") != tokenizer.vocab_size:
             raise ValueError("Profile vocabulary size does not match the active tokenizer.")
         if (
-            profile_report.get("dataset", {}).get("tokenizer_sha256")
+            profile_dataset.get("tokenizer_sha256")
             != tokenizer_fingerprint(tokenizer)
         ):
             raise ValueError("Profile tokenizer fingerprint does not match the active tokenizer.")
@@ -229,19 +243,23 @@ def main():
         for key, value in observed_model.items():
             if model.get(key) != value:
                 raise ValueError(f"Profile model {key} does not match --model-config.")
+        if model.get("parameter_count") != estimate_parameter_count(
+            type("ConfigView", (), observed_model)()
+        ):
+            raise ValueError("Profile model parameter count is inconsistent with --model-config.")
 
-        train_data, validation_data, dataset_info = load_sharded_token_splits(
+        train_data, _validation_data, dataset_info = load_sharded_token_splits(
             dataset_path,
             tokenizer,
             int(model["context_length"]),
         )
         current_dataset_sha256 = sha256_file(dataset_path)
-        if profile_report.get("dataset", {}).get("sha256") != current_dataset_sha256:
+        if profile_dataset.get("sha256") != current_dataset_sha256:
             raise ValueError("Profile was generated from a different shard manifest.")
         if (
-            int(profile_report.get("dataset", {}).get("train_tokens", -1))
+            int(profile_dataset.get("train_tokens", -1))
             != int(dataset_info["train_tokens"])
-            or int(profile_report.get("dataset", {}).get("validation_tokens", -1))
+            or int(profile_dataset.get("validation_tokens", -1))
             != int(dataset_info["validation_tokens"])
         ):
             raise ValueError("Profile dataset token counts do not match the current shard manifest.")
@@ -265,12 +283,17 @@ def main():
             for record in shard_manifest.get("shards", [])
             if isinstance(record, dict) and isinstance(record.get("path"), str)
         }
-        if plan_output in shard_paths or config_output in shard_paths:
-            raise ValueError("Plan outputs must not overwrite token shard files.")
+        if (
+            plan_output in shard_paths or config_output in shard_paths
+            or checkpoint_path in shard_paths or metrics_path in shard_paths
+        ):
+            raise ValueError("Plan outputs and training outputs must not overwrite token shard files.")
+        if checkpoint_path in {profile_path, dataset_path, tokenizer_path, model_config_path, base_training_config_path}:
+            raise ValueError("--checkpoint must not overwrite an input file.")
+        if metrics_path in {profile_path, dataset_path, tokenizer_path, model_config_path, base_training_config_path}:
+            raise ValueError("--metrics must not overwrite an input file.")
 
         device = profile_report["device"]
-        checkpoint_path = Path(args.checkpoint)
-        metrics_path = Path(args.metrics)
         train_command = " ".join([
             "python -m odin.train",
             "--data", _powershell_quote(dataset_path),
