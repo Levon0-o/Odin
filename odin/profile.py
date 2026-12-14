@@ -124,7 +124,7 @@ def benchmark_training(
 
     precision = resolve_precision_mode(
         device,
-        fp16_requested=bool(mixed_precision),
+        fp16_requested=mixed_precision,
         bf16_requested=bfloat16,
     )
     torch.manual_seed(seed)
