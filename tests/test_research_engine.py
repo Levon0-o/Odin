@@ -218,7 +218,8 @@ class EnginePipelineTests(unittest.TestCase):
             raise PageFetchError(f"missing fixture for {url}")
         return self.pages[url]
 
-    def test_end_to_end_offline_pipeline(self):
+    @patch("odin.research_search._validate_public_url", side_effect=lambda url: url)
+    def test_end_to_end_offline_pipeline(self, _validate):
         provider = FakeProvider(
             [
                 SearchResult("https://museum.example/birds", "Museum", "snippet must not be evidence"),
@@ -260,7 +261,8 @@ class EnginePipelineTests(unittest.TestCase):
         self.assertIn("claims", data)
         self.assertIn("actions", data)
 
-    def test_optional_memory_persistence(self):
+    @patch("odin.research_search._validate_public_url", side_effect=lambda url: url)
+    def test_optional_memory_persistence(self, _validate):
         provider = FakeProvider(
             [
                 SearchResult("https://museum.example/birds", "Museum", "snip"),
@@ -293,7 +295,8 @@ class EnginePipelineTests(unittest.TestCase):
                 self.assertEqual(row["verification_state"], "unverified")
             memory.close()
 
-    def test_robots_block_prevents_inspection(self):
+    @patch("odin.research_search._validate_public_url", side_effect=lambda url: url)
+    def test_robots_block_prevents_inspection(self, _validate):
         provider = FakeProvider(
             [SearchResult("https://museum.example/birds", "Museum", "snip")]
         )
