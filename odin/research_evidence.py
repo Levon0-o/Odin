@@ -317,9 +317,10 @@ def build_evidence_brief(
                 excerpt = _text(
                     excerpt_value,
                     f"claim[{claim_id}].excerpt[{source_id}]",
-                    max_excerpt_chars,
+                    10_000,
                     allow_empty=True,
                 )
+                excerpt = excerpt[:max_excerpt_chars].rstrip()
                 if excerpt and len(excerpt) > remaining_excerpt_chars:
                     excerpt = ""
                     omitted_excerpt_count += 1
