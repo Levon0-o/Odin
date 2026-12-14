@@ -192,11 +192,11 @@ class EvidenceSynthesis:
             lines.extend(["", "## Sources"])
             for evidence_id in used_ids:
                 source = source_map[evidence_id]
-                publisher = f" — {safe_publisher}" if source.publisher else ""
-                published = f" ({safe_published})" if source.published_at else ""
                 safe_title = _escape_markdown_text(source.title)
                 safe_publisher = _escape_markdown_text(source.publisher)
                 safe_published = _escape_markdown_text(source.published_at)
+                publisher = f" — {safe_publisher}" if source.publisher else ""
+                published = f" ({safe_published})" if source.published_at else ""
                 safe_url = quote(
                     source.url,
                     safe=":/?#[]@!$&'*+,;=%",
