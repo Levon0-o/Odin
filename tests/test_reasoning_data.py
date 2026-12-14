@@ -141,6 +141,17 @@ class ReasoningDatasetConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ReasoningDatasetError, "invalid plan"):
             convert_reasoning_dataset(self.source, self.output, evaluation_path=self.evaluation)
 
+    def test_rejects_reserved_assistant_end_marker_in_plan_text(self):
+        rows = [json.loads(line) for line in self.source.read_text(encoding="utf-8").splitlines()]
+        rows[0]["plan"]["steps"][0]["description"] = (
+            "Do not include the reserved token <|assistant_end|> in a plan."
+        )
+        self.write_rows(self.source, rows)
+        with self.assertRaisesRegex(ReasoningDatasetError, "reserved assistant end marker"):
+            convert_reasoning_dataset(
+                self.source, self.output, evaluation_path=self.evaluation
+            )
+
     def test_rejects_duplicate_ids_and_duplicate_tasks(self):
         rows = [json.loads(line) for line in self.source.read_text(encoding="utf-8").splitlines()]
         rows[1]["id"] = rows[0]["id"]
