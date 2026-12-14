@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Mapping
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 SCHEMA_VERSION = 1
@@ -177,8 +177,20 @@ class EvidenceSynthesis:
                 source = source_map[evidence_id]
                 publisher = f" — {source.publisher}" if source.publisher else ""
                 published = f" ({source.published_at})" if source.published_at else ""
-                lines.append(
+                safe_title = (
+                    source.title.replace("\\", "\\\\")
+                    .replace("[", "\\[")
+                    .replace("]", "\\]")
+                )
+                safe_url = quote(
+                    source.url,
+                    safe=":/?#[]@!                lines.append(
                     f"- [{evidence_id}] [{source.title}]({source.url})"
+                    f"{publisher}{published}"
+                )'*+,;=%",
+                ).replace("(", "%28").replace(")", "%29")
+                lines.append(
+                    f"- [{evidence_id}] [{safe_title}]({safe_url})"
                     f"{publisher}{published}"
                 )
         if self.uncertainties:
