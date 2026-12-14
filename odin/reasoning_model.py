@@ -43,7 +43,7 @@ class OdinCheckpointPlanGenerator:
         checkpoint_path: str | Path,
         *,
         device: str | torch.device | None = None,
-        max_new_tokens: int = 512,
+        max_new_tokens: int = 1024,
         min_new_tokens: int = 32,
     ) -> None:
         if type(max_new_tokens) is not int or not 1 <= max_new_tokens <= 8192:
@@ -158,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="auto",
         help="Inference device: auto, cpu, cuda, or cuda:N (default: auto).",
     )
-    parser.add_argument("--max-new-tokens", type=int, default=512)
+    parser.add_argument("--max-new-tokens", type=int, default=1024)
     args = parser.parse_args(argv)
 
     try:
