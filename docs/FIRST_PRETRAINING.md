@@ -17,23 +17,30 @@ page-specific notices before approving the downloaded material. The legal
 status of model weights trained on ShareAlike text can depend on interpretation;
 this project does not make that determination for you.
 
-Before downloading, review the CC BY-SA 4.0 terms and consider whether
-their attribution and ShareAlike obligations are suitable for your intended
-training and distribution plans. The legal status of model weights can be
-uncertain; this project does not decide that question for you.
-
-Run this once only after you have decided to approve the license for this
-starter corpus:
+Download the starter corpus first. Sources are unapproved by default:
 
 ~~~~powershell
-python -m odin.wikipedia_corpus --max-articles 100 --accept-cc-by-sa-4.0
+python -m odin.wikipedia_corpus --max-articles 100
 ~~~~
 
-Without the explicit flag, every source remains unapproved (use_allowed: false)
-and ODIN's corpus builder will refuse to build a training corpus. Inspect
-data/raw/wikipedia/ATTRIBUTION.md and each listed article for page-specific
-notices before training. The downloader refuses to overwrite existing output
-by default.
+Inspect data/raw/wikipedia/ATTRIBUTION.md and each article for page-specific
+notices. Review the CC BY-SA 4.0 terms and consider whether attribution and
+ShareAlike obligations are suitable for your intended training and distribution
+plans. The legal status of model weights can be uncertain; this project does
+not decide that question for you.
+
+After review, explicitly approve the manifest without downloading the articles
+again:
+
+~~~~powershell
+python -m odin.wikipedia_corpus --approve-existing
+~~~~
+
+This changes use_allowed to true in data/sources.json. Without that approval,
+ODIN's corpus builder will refuse to build a training corpus. The downloader
+refuses to overwrite existing output by default. For a one-step download after
+you have already reviewed the license, --accept-cc-by-sa-4.0 can be passed
+during the initial download instead.
 
 ## 2. Build and audit the corpus
 
