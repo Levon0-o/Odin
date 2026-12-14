@@ -186,7 +186,7 @@ def benchmark_training(
                 "peak_cuda_memory_bytes": peak_memory,
                 "status": status,
             })
-        except (torch.cuda.OutOfMemoryError, MemoryError) as error:
+        except MemoryError as error:
             status = "out_of_memory"
             error_message = str(error).strip() or type(error).__name__
         except RuntimeError as error:
