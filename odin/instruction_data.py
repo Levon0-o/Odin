@@ -152,7 +152,11 @@ def load_instruction_dataset(
     validation_fraction=0.1,
     seed=42,
 ):
-    """Load JSONL conversations, split by example ID, and mask all non-assistant targets.
+    """Load JSONL conversations, split by example ID, and mask non-assistant targets.
+
+    Short conversations are right-padded with token ID 0 to one context window;
+    padding targets are masked. Long conversations use windows that never cross
+    conversation boundaries.
 
     JSONL records require id, source, license, use_allowed=true and messages.
     The licence declaration is recorded, not independently verified.
@@ -305,6 +309,7 @@ def load_instruction_dataset(
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "validation_fraction": validation_fraction,
         "split_method": "sha256(seed, example_id)",
+        "short_example_policy": "right_pad_token_id_0_with_zero_loss_mask",
         "source_counts": source_counts,
         "licence_notice": (
             "Source and licence declarations are user supplied; ODIN does not "
