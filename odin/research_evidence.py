@@ -50,6 +50,7 @@ def _escape_markdown_text(value: str) -> str:
         value.replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
+        .replace(":", "&#58;")
         .replace("\\", "&#92;")
         .replace("[", "&#91;")
         .replace("]", "&#93;")
@@ -187,7 +188,10 @@ class EvidenceSynthesis:
         """Render the answer with source links derived only from validated IDs."""
         source_map = {source.evidence_id: source for source in brief.sources}
         used_ids = list(dict.fromkeys(item.evidence_id for item in self.citations))
-        lines = [self.answer]
+        # The answer is rendered as plain text so model-generated Markdown
+        # cannot introduce unverified links or markup. Validated links are
+        # added only in the Sources section below.
+        lines = [_escape_markdown_text(self.answer)]
         if used_ids:
             lines.extend(["", "## Sources"])
             for evidence_id in used_ids:
@@ -207,10 +211,10 @@ class EvidenceSynthesis:
                 )
         if self.uncertainties:
             lines.extend(["", "## Uncertainties"])
-            lines.extend(f"- {item}" for item in self.uncertainties)
+            lines.extend(f"- {_escape_markdown_text(item)}" for item in self.uncertainties)
         if self.limitations:
             lines.extend(["", "## Limitations"])
-            lines.extend(f"- {item}" for item in self.limitations)
+            lines.extend(f"- {_escape_markdown_text(item)}" for item in self.limitations)
         return "\n".join(lines)
 
 
