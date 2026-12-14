@@ -58,9 +58,9 @@ license declarations have not been reviewed.
 
 The first-run model is approximately 14 million parameters: 8 Transformer
 layers, width 384, 6 attention heads, and 1024 byte-token context. The preset
-uses batch size 1, gradient accumulation 8, and CUDA FP16 mixed precision.
-The conservative micro-batch is intentional; the earlier small synthetic
-benchmark did not test this model configuration.
+uses micro-batch size 2, gradient accumulation 4 (effective batch 8), and
+CUDA FP16 mixed precision. This is a cautious starting point, not a proven fit;
+the earlier small synthetic benchmark did not test this model configuration.
 
 ~~~~powershell
 python -m odin.train --data data/corpus.txt --model-config config/first-pretraining-model.json --training-config config/first-pretraining-training.json --tokenizer artifacts/byte-tokenizer.json --device cuda --dry-run
