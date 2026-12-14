@@ -280,7 +280,7 @@ def approve_manifest(manifest_path="data/sources.json"):
         "approved_at": datetime.now(timezone.utc).isoformat(),
         "method": "explicit local approval after license and page review",
     }
-    _write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\\n")
+    _write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return len(sources)
 
 def main():
