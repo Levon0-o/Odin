@@ -11,6 +11,14 @@ from odin.reasoning_model import OdinCheckpointTextGenerator
 from odin.research_evidence import ResearchSynthesisEngine
 
 
+def _validate_distinct_paths(*paths: str | Path) -> None:
+    resolved = [Path(path).expanduser().resolve() for path in paths]
+    if len(set(resolved)) != len(resolved):
+        raise ValueError(
+            "Report, checkpoint, JSON output, and Markdown output paths must be distinct."
+        )
+
+
 def _write_text(path: str | Path, content: str) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -43,6 +51,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     report_path = Path(args.report)
     try:
+        _validate_distinct_paths(
+            report_path,
+            args.checkpoint,
+            args.output,
+            args.markdown_output,
+        )
         report = json.loads(report_path.read_text(encoding="utf-8"))
         if not isinstance(report, dict):
             raise ValueError("Research report root must be a JSON object.")
