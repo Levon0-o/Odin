@@ -561,13 +561,21 @@ def validate_evidence_synthesis(
 class ResearchSynthesisEngine:
     """Generate evidence-based text through an injected local text generator."""
 
-    def __init__(self, generator: Callable[[str], str]):
+    def __init__(
+        self,
+        generator: Callable[[str], str],
+        *,
+        brief_options: Mapping[str, int] | None = None,
+    ):
         if not callable(generator):
             raise TypeError("generator must be callable.")
+        if brief_options is not None and not isinstance(brief_options, Mapping):
+            raise TypeError("brief_options must be a mapping of evidence-brief limits.")
         self.generator = generator
+        self.brief_options = dict(brief_options or {})
 
     def synthesize(self, report: Any) -> tuple[ResearchEvidenceBrief, EvidenceSynthesis]:
-        brief = build_evidence_brief(report)
+        brief = build_evidence_brief(report, **self.brief_options)
         prompt = build_evidence_synthesis_prompt(brief)
         raw = self.generator(prompt)
         synthesis = validate_evidence_synthesis(raw, brief)
