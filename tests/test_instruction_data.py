@@ -106,6 +106,14 @@ class InstructionDatasetTests(unittest.TestCase):
         self.assertGreater(int(val_mask.sum()), 0)
         self.assertEqual(info["format"], "instruction_jsonl_v1")
         self.assertEqual(info["train_examples"] + info["validation_examples"], 20)
+        self.assertEqual(
+            info["train_buffer_tokens"] - info["train_tokens"],
+            info["train_padding_tokens"],
+        )
+        self.assertEqual(
+            info["validation_buffer_tokens"] - info["validation_tokens"],
+            info["validation_padding_tokens"],
+        )
 
         # The role prefix is excluded from loss, while answer text is supervised.
         decoded = self.tokenizer.decode(train.tolist())
