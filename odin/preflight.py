@@ -22,6 +22,7 @@ class PreflightReport:
     planned_token_presentations: int
     equivalent_train_token_passes: float
     fp32_training_state_bytes: int
+    activation_checkpointing: bool
 
 
 def estimate_parameter_count(config) -> int:
@@ -49,8 +50,12 @@ def build_preflight_report(
     target_steps: int,
     train_tokens: int,
     validation_tokens: int,
+    activation_checkpointing: bool = False,
 ) -> PreflightReport:
     """Validate workload dimensions and calculate transparent training estimates."""
+    if not isinstance(activation_checkpointing, bool):
+        raise TypeError("activation_checkpointing must be a boolean.")
+
     values = {
         "batch_size": batch_size,
         "grad_accum_steps": grad_accum_steps,
@@ -84,6 +89,7 @@ def build_preflight_report(
         equivalent_train_token_passes=planned_tokens / train_tokens,
         # FP32 weights + gradients + two FP32 AdamW moments: 4 + 4 + 8 bytes/parameter.
         fp32_training_state_bytes=parameter_count * 16,
+        activation_checkpointing=activation_checkpointing,
     )
 
 
@@ -102,6 +108,7 @@ def format_preflight_report(report: PreflightReport) -> str:
             f"gradient accumulation: {report.grad_accum_steps}"
         ),
         f"Effective batch: {report.effective_batch_size} sequences",
+        f"Activation checkpointing: {'enabled' if report.activation_checkpointing else 'disabled'}",
         f"Tokens per optimizer step: {report.tokens_per_optimizer_step:,}",
         f"Target: {report.target_steps:,} steps",
         f"Planned token presentations: {report.planned_token_presentations:,}",
@@ -122,6 +129,12 @@ def format_preflight_report(report: PreflightReport) -> str:
             "temporary workspaces and allocator overhead."
         ),
     ]
+    if report.activation_checkpointing:
+        lines.append(
+            "Activation checkpointing recomputes Transformer blocks during backward; "
+            "it can reduce activation memory but increases compute time. "
+            "Parameter and optimizer-state memory are unchanged."
+        )
     if report.equivalent_train_token_passes >= 100:
         lines.append(
             "WARNING: this run reuses the available training-token stream at least "
