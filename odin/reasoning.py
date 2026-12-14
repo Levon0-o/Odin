@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -456,7 +456,7 @@ class PlanExecution:
         self._record(step_id, status, detail)
 
     def _record(self, step_id: str, event: str, detail: str = "") -> None:
-        self._events.append(StepEvent(datetime.now().astimezone().isoformat(), step_id, event, detail))
+        self._events.append(StepEvent(datetime.now(timezone.utc).isoformat(), step_id, event, detail))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
