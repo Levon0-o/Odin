@@ -82,6 +82,39 @@ The adapter uses greedy decoding, returns only newly generated tokens, and rejec
 
 A useful planning checkpoint must be trained for structured-plan generation and have a sufficiently large context window. The current default model configuration has a 128-token context and cannot fit the full planning prompt. A randomly initialized or smoke-trained checkpoint should be expected to produce invalid output; the adapter's validation catches that rather than treating it as a valid plan.
 
+## Training-data preparation
+
+Reviewed task/plan pairs can be converted into ODIN's assistant-masked instruction format. Each input JSONL record has exactly these fields:
+
+    {
+      "id": "unique-example-id",
+      "source": "where this example came from",
+      "license": "exact licence or permission basis",
+      "use_allowed": true,
+      "task": "the original planning task",
+      "plan": { "schema_version": 1, "task": "...", "objective": "...",
+                "acceptance_criteria": ["..."], "steps": [] }
+    }
+
+Set `use_allowed` to true only after checking that the source terms permit the intended model-training use. ODIN validates the declaration but does not independently verify rights or licence compatibility.
+
+Convert a reviewed source file and exclude the held-out benchmark:
+
+    python -m odin.reasoning_data --input data/reasoning_train.jsonl --output data/reasoning_instructions.jsonl --evaluation data/reasoning_eval.example.jsonl
+
+The converter validates every plan, requires task identity to match, rejects duplicate tasks/examples, rejects exact task overlap with the held-out benchmark, and writes a SHA-256 provenance manifest alongside the converted dataset.
+
+Train a BPE tokenizer from the converted examples:
+
+    python -m odin.tokenizer_train --input data/reasoning_instructions.jsonl --vocab-size 512 --output artifacts/reasoning-tokenizer.json
+
+Before training, establish a base checkpoint on a sufficiently large, diverse and properly licensed text corpus using the same reasoning model configuration and tokenizer. Then instruction-tune that checkpoint:
+
+    python -m odin.train --data data/reasoning_instructions.jsonl --data-format instructions --model-config config/reasoning-model.json --training-config config/reasoning-training.json --tokenizer artifacts/reasoning-tokenizer.json --init-from checkpoints/reasoning-base.pt --steps 300 --checkpoint checkpoints/odin-planner.pt --metrics runs/reasoning-planner/metrics.jsonl
+
+The dedicated reasoning model configuration uses a 2048-token context; its small architecture and conservative batch size are a starting point, not a hardware-verified optimum. Confirm CUDA memory and run training preflight on the target machine before a full run. The instruction loader right-pads shorter conversations to a full context window and masks the padding from the loss, while keeping windows within their original conversation.
+
+The included configuration and synthetic CI fixtures verify plumbing only. A small synthetic set is not enough to create a useful planner. Grow the training set with diverse, reviewed examples and keep evaluation cases separate.
 ## Held-out evaluation
 
 `odin.reasoning_eval` runs a versioned JSONL benchmark against a local checkpoint. The example dataset is `data/reasoning_eval.example.jsonl`; it contains planning tasks and required step kinds, not target answers to train on.
