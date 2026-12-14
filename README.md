@@ -152,6 +152,10 @@ For deeper models or longer contexts, optionally enable activation checkpointing
 
 ODIN recomputes Transformer blocks during backpropagation instead of retaining all their intermediate activations. This can lower activation memory while increasing compute time; it does not reduce parameter or optimizer-state memory. The default is disabled. Preflight reports the setting, the profiler can compare both modes with `--activation-checkpointing` / `--no-activation-checkpointing`, and the setting is locked into checkpoint resume metadata. See [docs/ACTIVATION_CHECKPOINTING.md](docs/ACTIVATION_CHECKPOINTING.md) for the trade-off and limitations.
 
+### Select FP32, FP16 or BF16 training precision (P8)
+
+FP32 is the default. FP16 uses CUDA autocast and gradient scaling; BF16 uses CUDA autocast without GradScaler and is enabled only when the selected GPU reports BF16 support. In the training config, use `mixed_precision: true` for FP16 or `bfloat16: true` for BF16; never enable both. The profiler supports `--bfloat16` / `--no-bfloat16` and records the selected precision mode, while the training planner carries it into the generated config. See [docs/PRECISION_MODES.md](docs/PRECISION_MODES.md) for commands and limitations.
+
 ### Run tests
 
 ```powershell
@@ -354,6 +358,7 @@ odin/
   shards.py            deterministic document-level token shard builder
   sharded_data.py      hash-verified memory-mapped datasets and uniform window sampler
   profile.py           hardware-aware training throughput and CUDA memory profiler
+  precision.py         validated FP32/FP16/BF16 mode and CUDA capability selection
   training_plan.py     verified profile-to-training budget and config generator
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation

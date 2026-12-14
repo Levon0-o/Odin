@@ -17,6 +17,7 @@ from odin.core.model import OdinModel
 from odin.data import get_batch, load_and_split_data
 from odin.hashes import sha256_file
 from odin.optim import build_adamw_optimizer
+from odin.precision import resolve_precision_mode
 from odin.sharded_data import load_sharded_token_splits, tokenizer_fingerprint
 from odin.tokenizer import load_tokenizer
 
@@ -87,6 +88,7 @@ def benchmark_training(
     weight_decay=0.1,
     grad_clip=1.0,
     mixed_precision=False,
+    bfloat16=False,
     activation_checkpointing=False,
     seed=42,
 ):
@@ -120,19 +122,25 @@ def benchmark_training(
     if device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA was requested but is not available.")
 
+    precision = resolve_precision_mode(
+        device,
+        fp16_requested=mixed_precision,
+        bf16_requested=bfloat16,
+    )
     torch.manual_seed(seed)
     if device == "cuda":
         torch.cuda.manual_seed_all(seed)
 
     hardware = _hardware_report(device)
-    use_mixed_precision = bool(mixed_precision and device == "cuda")
+    use_mixed_precision = precision.mixed_precision
+    use_bfloat16 = precision.bfloat16
     model = OdinModel(config).to(device)
     optimizer = build_adamw_optimizer(
         model,
         learning_rate=learning_rate,
         weight_decay=weight_decay,
     )
-    scaler = torch.cuda.amp.GradScaler() if use_mixed_precision else None
+    scaler = torch.cuda.amp.GradScaler() if precision.use_grad_scaler else None
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     tokens_per_step = batch_size * grad_accum_steps * config.context_length
 
@@ -146,20 +154,25 @@ def benchmark_training(
                 config.context_length,
                 device,
             )
-            if use_mixed_precision:
-                with torch.autocast(device_type="cuda", dtype=torch.float16):
+            if precision.autocast_dtype is not None:
+                with torch.autocast(
+                    device_type="cuda",
+                    dtype=precision.autocast_dtype,
+                ):
                     _, loss = model(
                         x,
                         y,
                         activation_checkpointing=activation_checkpointing,
                     )
-                scaler.scale(loss / grad_accum_steps).backward()
             else:
                 _, loss = model(
                     x,
                     y,
                     activation_checkpointing=activation_checkpointing,
                 )
+            if scaler is not None:
+                scaler.scale(loss / grad_accum_steps).backward()
+            else:
                 (loss / grad_accum_steps).backward()
             if not torch.isfinite(loss.detach()).item():
                 raise RuntimeError("Training loss became non-finite during profiling.")
@@ -212,6 +225,8 @@ def benchmark_training(
         "format_version": 1,
         "device": device,
         "mixed_precision": use_mixed_precision,
+        "bfloat16": use_bfloat16,
+        "precision_mode": precision.name,
         "activation_checkpointing": activation_checkpointing,
         "model": {
             "parameter_count": parameter_count,
@@ -298,6 +313,12 @@ def main():
         help="Override the training config's CUDA FP16 setting.",
     )
     parser.add_argument(
+        "--bfloat16",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override the training config's CUDA BF16 setting.",
+    )
+    parser.add_argument(
         "--activation-checkpointing",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -367,10 +388,19 @@ def main():
             else int(training_config.get("grad_accum_steps", 1))
         )
         mixed_precision = (
-            bool(training_config.get("mixed_precision", False))
+            training_config.get("mixed_precision", False)
             if args.mixed_precision is None
             else args.mixed_precision
         )
+        bfloat16 = (
+            training_config.get("bfloat16", False)
+            if args.bfloat16 is None
+            else args.bfloat16
+        )
+        if not isinstance(mixed_precision, bool) or not isinstance(bfloat16, bool):
+            raise ValueError("mixed_precision and bfloat16 must be true or false in the training config.")
+        if mixed_precision and bfloat16:
+            raise ValueError("FP16 and BF16 cannot be enabled together.")
         activation_checkpointing = (
             training_config.get("activation_checkpointing", False)
             if args.activation_checkpointing is None
@@ -402,6 +432,7 @@ def main():
                 else float(training_config.get("grad_clip", 1.0))
             ),
             mixed_precision=mixed_precision,
+            bfloat16=bfloat16,
             activation_checkpointing=activation_checkpointing,
             seed=args.seed,
         )

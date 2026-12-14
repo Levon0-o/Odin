@@ -2,6 +2,7 @@
   "batch_size": 16,
   "grad_accum_steps": 2,
   "mixed_precision": true,
+  "bfloat16": false,
   "activation_checkpointing": false,
   "learning_rate": 0.0003,
   "min_learning_rate": 0.00003,

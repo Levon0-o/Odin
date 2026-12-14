@@ -7,6 +7,7 @@ def sample_profile():
     return {
         "device": "cuda",
         "mixed_precision": True,
+        "bfloat16": False,
         "activation_checkpointing": True,
         "model": {
             "vocab_size": 320,
@@ -111,6 +112,76 @@ class TrainingPlanTests(unittest.TestCase):
                 target_steps=10,
             )
 
+    def test_training_config_carries_bfloat16_from_supported_cuda_profile(self):
+        profile = sample_profile()
+        profile["mixed_precision"] = False
+        profile["bfloat16"] = True
+        plan = calculate_training_plan(
+            profile,
+            train_tokens=10_000,
+            target_steps=5,
+        )
+        result = build_training_config(
+            {"warmup_steps": 1},
+            profile,
+            plan,
+            validation_fraction=0.1,
+        )
+        self.assertFalse(result["mixed_precision"])
+        self.assertTrue(result["bfloat16"])
+
+    def test_training_config_rejects_precision_mode_mismatch(self):
+        profile = sample_profile()
+        profile["precision_mode"] = "bf16"
+        with self.assertRaisesRegex(ValueError, "precision_mode does not match"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
+    def test_legacy_profile_without_precision_mode_infers_fp16(self):
+        profile = sample_profile()
+        profile["precision_mode"] = None
+        plan = calculate_training_plan(
+            profile,
+            train_tokens=10_000,
+            target_steps=5,
+        )
+        result = build_training_config(
+            {"warmup_steps": 1},
+            profile,
+            plan,
+            validation_fraction=0.1,
+        )
+        self.assertTrue(result["mixed_precision"])
+        self.assertFalse(result["bfloat16"])
+
+    def test_training_config_rejects_simultaneous_fp16_and_bf16(self):
+        profile = sample_profile()
+        profile["bfloat16"] = True
+        with self.assertRaisesRegex(ValueError, "cannot enable FP16 and BF16 together"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
+    def test_training_config_rejects_bf16_profile_without_cuda(self):
+        profile = sample_profile()
+        profile["device"] = "cpu"
+        profile["mixed_precision"] = False
+        profile["bfloat16"] = True
+        with self.assertRaisesRegex(ValueError, "only valid for a CUDA profile"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
     def test_training_config_carries_activation_checkpointing_from_profile(self):
         profile = sample_profile()
         plan = calculate_training_plan(
@@ -208,6 +279,7 @@ class TrainingPlanTests(unittest.TestCase):
         self.assertEqual(result["batch_size"], 4)
         self.assertEqual(result["grad_accum_steps"], 2)
         self.assertTrue(result["mixed_precision"])
+        self.assertFalse(result["bfloat16"])
         self.assertEqual(result["learning_rate"], 0.0002)
         self.assertEqual(result["weight_decay"], 0.05)
         self.assertEqual(result["max_steps"], 5)
