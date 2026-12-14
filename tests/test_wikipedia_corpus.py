@@ -9,6 +9,7 @@ from odin.wikipedia_corpus import (
     LICENSE,
     LICENSE_URL,
     _slug,
+    approve_manifest,
     fetch_pages,
     prepare_corpus,
 )
@@ -151,6 +152,39 @@ class WikipediaCorpusTests(unittest.TestCase):
                 )
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertTrue(manifest["sources"][0]["use_allowed"])
+
+    def test_approve_manifest_marks_sources_after_explicit_review(self):
+        payload = {
+            "license": LICENSE,
+            "sources": [
+                {
+                    "path": "article.txt",
+                    "title": "Artificial intelligence",
+                    "source": "https://en.wikipedia.org/wiki/Artificial_intelligence",
+                    "license": LICENSE,
+                    "use_allowed": False,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest_path = Path(temporary) / "sources.json"
+            manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+            approved = approve_manifest(manifest_path)
+            result = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(approved, 1)
+            self.assertTrue(result["sources"][0]["use_allowed"])
+            self.assertEqual(result["approval"]["license"], LICENSE)
+
+    def test_approve_manifest_rejects_unexpected_licenses(self):
+        payload = {
+            "license": "unknown",
+            "sources": [],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest_path = Path(temporary) / "sources.json"
+            manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                approve_manifest(manifest_path)
 
     def test_prepare_corpus_refuses_to_overwrite_existing_data(self):
         with tempfile.TemporaryDirectory() as temporary:
