@@ -201,8 +201,6 @@ def build_token_shards(
             destination, "validation", typecode, max_shard_tokens, minimum_tokens
         ),
     }
-    encoded_counts = {"train": 0, "validation": 0}
-
     for split, split_documents in (
         ("train", train_documents),
         ("validation", validation_documents),
@@ -229,7 +227,6 @@ def build_token_shards(
             if not tokens:
                 raise ValueError(f"Source document produced no tokens: {relative_path}")
             writer.add(tokens)
-            encoded_counts[split] += len(tokens)
 
     shard_records = writers["train"].finish() + writers["validation"].finish()
     summary = {
