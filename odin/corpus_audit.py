@@ -104,6 +104,7 @@ def audit_corpus(
     document_reports = []
     seen_hashes = {}
     seen_paths = set()
+    seen_duplicate_paths = set()
     reconstructed = hashlib.sha256()
     reconstructed_bytes = 0
     total_characters = 0
@@ -213,10 +214,19 @@ def audit_corpus(
         except (OSError, UnicodeDecodeError, ValueError) as error:
             add_error("duplicate_source_unreadable", str(error), relative_path if isinstance(relative_path, str) else None)
             continue
+
+        if relative_path in seen_paths:
+            add_error("duplicate_path_is_unique", "A duplicate record reuses a path already listed as a unique document.", relative_path)
+        if relative_path in seen_duplicate_paths:
+            add_error("duplicate_path_reused", "A source path appears more than once in the duplicates list.", relative_path)
+        seen_duplicate_paths.add(relative_path)
+
         duplicate_hash = hashlib.sha256(duplicate_text.encode("utf-8")).hexdigest()
         if record.get("sha256") != duplicate_hash:
             add_error("duplicate_hash_mismatch", "Duplicate source no longer matches its recorded SHA-256.", relative_path)
-        if canonical_path not in seen_paths:
+        if not isinstance(canonical_path, str) or not canonical_path.strip():
+            add_error("invalid_duplicate_target", "duplicate_of must be a non-empty source path.", relative_path)
+        elif canonical_path not in seen_paths:
             add_error("unknown_duplicate_target", "duplicate_of does not identify a unique source document.", relative_path)
         elif seen_hashes.get(duplicate_hash) != canonical_path:
             add_error("duplicate_relationship_mismatch", "The duplicate source no longer matches its declared canonical source.", relative_path)
