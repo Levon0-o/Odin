@@ -19,6 +19,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - Custom byte-level BPE tokenizer trainer with no pretrained vocabulary.
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
 - Optional chunked byte-BPE token-cache generation with source/tokenizer fingerprints and memory-mapped int32 loading, so repeated training runs do not need to re-tokenize the full corpus into RAM.
+- A synthetic hardware benchmark that measures ODIN Transformer/AdamW throughput and peak CUDA memory across candidate micro-batches before selecting real training settings.
 - Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
 - Random parameter initialization with shared token embedding/output projection weights.
 - Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
@@ -130,6 +131,16 @@ python -m odin.train --data data/corpus.txt --token-cache artifacts/corpus.token
 ```
 
 The cache is verified against the exact source bytes and tokenizer before training starts. The trainer memory-maps the compact int32 token stream. ByteTokenizer data already uses direct memory mapping and does not need a cache. See [docs/TOKEN_CACHE.md](docs/TOKEN_CACHE.md) for chunking, cache validation, and limitations.
+
+### Benchmark the target hardware before choosing a micro-batch
+
+Run a short synthetic benchmark using the model configuration and tokenizer intended for training:
+
+```powershell
+python -m odin.benchmark --model-config config/reasoning-model.json --tokenizer artifacts/reasoning-tokenizer.json --device cuda --batch-sizes 1,2,4 --steps 10 --warmup-steps 2 --grad-accum-steps 4 --mixed-precision --output runs/hardware-benchmark.json
+```
+
+The report compares tokens/second and peak CUDA memory. It does not save weights or replace the corpus-backed preflight. See [docs/HARDWARE_BENCHMARK.md](docs/HARDWARE_BENCHMARK.md) for interpreting the results.
 
 ### Check a training run before allocating the model
 
@@ -320,6 +331,7 @@ odin/
   corpus.py            licensed-source corpus builder and provenance sidecar
   corpus_audit.py      corpus integrity verifier and quality-warning report
   token_cache.py       chunked BPE token-cache builder and mmap loader
+  benchmark.py         synthetic hardware throughput and peak-memory benchmark
   data.py             compact token loading, dataset split and vectorized next-token batches
   evaluate.py          independent held-out evaluation
   memory.py            opt-in local SQLite conversation storage
