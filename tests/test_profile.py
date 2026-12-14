@@ -61,10 +61,12 @@ class TrainingProfilerTests(unittest.TestCase):
             warmup_steps=1,
             measure_steps=2,
             mixed_precision=True,
+            activation_checkpointing=True,
             seed=19,
         )
         self.assertEqual(report["device"], "cpu")
         self.assertFalse(report["mixed_precision"])
+        self.assertTrue(report["activation_checkpointing"])
         expected_parameters = sum(
             parameter.numel() for parameter in OdinModel(self.config).parameters()
         )
@@ -73,6 +75,15 @@ class TrainingProfilerTests(unittest.TestCase):
         self.assertEqual(report["batch"]["tokens_per_optimizer_step"], 32)
         self.assertGreater(report["profile"]["median_tokens_per_second"], 0)
         self.assertIsNone(report["memory"]["peak_cuda_allocated_bytes"])
+    def test_profile_rejects_non_boolean_activation_checkpointing(self):
+        with self.assertRaises(TypeError):
+            benchmark_training(
+                self.config,
+                self.tokens,
+                device="cpu",
+                activation_checkpointing=1,
+            )
+
     def test_invalid_profile_settings_are_rejected_before_training(self):
         with self.assertRaises(ValueError):
             benchmark_training(
