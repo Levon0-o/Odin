@@ -56,7 +56,7 @@ jobs:
         run: |
           python tests/create_sharded_training_fixture.py build
           python -m odin.corpus --root build/sharded-raw --manifest build/sharded-sources.json --output build/sharded-corpus.txt
-          python -m odin.tokenizer_train --input build/sharded-corpus.txt --vocab-size 280 --output build/sharded-tokenizer.json
+          python -m odin.tokenizer_train --provenance build/sharded-corpus.txt.manifest.json --root build/sharded-raw --vocab-size 280 --output build/sharded-tokenizer.json
           python -m odin.shards --provenance build/sharded-corpus.txt.manifest.json --root build/sharded-raw --tokenizer build/sharded-tokenizer.json --output-dir build/token-shards --context-length 128 --max-shard-tokens 512
           python -m odin.train --data build/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer build/sharded-tokenizer.json --steps 2 --device cpu --dry-run
       - name: Smoke-test tokenizer, training, resume, and generation
