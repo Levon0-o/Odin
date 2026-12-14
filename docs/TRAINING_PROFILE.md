@@ -30,7 +30,7 @@ To compare FP32 against CUDA FP16, use `--no-mixed-precision` or `--mixed-precis
 - Warm-up count, measured step durations, median and p95 step time, median tokens per second and an explicitly extrapolated tokens-per-day estimate.
 - Peak CUDA allocated/reserved memory and free memory after the profile.
 
-The timed region includes batch sampling, host-to-device transfer, forward/backward, gradient clipping and the optimizer update. It excludes data/model loading, validation and checkpoint writes. The profiler does not automatically sweep batch sizes or modify training settings. Run separate profiles for configurations you want to compare.
+The timed region includes batch sampling, host-to-device transfer, forward/backward, gradient clipping and the optimizer update. It excludes data/model loading, validation and checkpoint writes. The profiler does not automatically sweep batch sizes or modify training settings. Run separate profiles for configurations you want to compare. Use `--activation-checkpointing` or `--no-activation-checkpointing` to compare the memory/compute trade-off explicitly; the selected setting is recorded in the JSON report.
 
 ## Interpretation and limitations
 
