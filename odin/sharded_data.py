@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from odin.hashes import sha256_file
+from odin.tokenizer import ByteBPETokenizer, ByteTokenizer
 
 
 def tokenizer_fingerprint(tokenizer):
@@ -25,6 +26,8 @@ class ShardedTokenDataset:
             raise ValueError("A sharded dataset requires at least one token shard.")
         self.shards = list(shards)
         self.context_length = int(context_length)
+        if any(not isinstance(shard, torch.Tensor) or shard.ndim != 1 for shard in self.shards):
+            raise ValueError("Every token shard must be a one-dimensional tensor.")
         self.token_counts = [int(shard.numel()) for shard in self.shards]
         self.window_counts = [count - self.context_length for count in self.token_counts]
         if any(count <= 0 for count in self.window_counts):
@@ -102,14 +105,32 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
         )
 
     dtype_name = manifest.get("storage_dtype")
-    if dtype_name == "uint8":
-        dtype, itemsize = torch.uint8, 1
-        if tokenizer.vocab_size > 256:
-            raise ValueError("uint8 shards cannot represent this tokenizer vocabulary.")
-    elif dtype_name == "int32":
-        dtype, itemsize = torch.int32, 4
+    if isinstance(tokenizer, ByteTokenizer):
+        expected_dtype, dtype, itemsize = "uint8", torch.uint8, 1
+    elif isinstance(tokenizer, ByteBPETokenizer):
+        expected_dtype, dtype, itemsize = "int32", torch.int32, 4
     else:
-        raise ValueError(f"Unsupported token shard storage dtype: {dtype_name!r}")
+        raise ValueError(f"Unsupported tokenizer type for sharded data: {type(tokenizer).__name__}")
+    if dtype_name != expected_dtype:
+        raise ValueError(
+            f"Token shard storage dtype is {dtype_name!r}; tokenizer requires {expected_dtype!r}."
+        )
+    if manifest.get("tokenizer_type") != tokenizer.to_dict().get("type"):
+        raise ValueError("Token shard tokenizer type differs from the active tokenizer.")
+
+    summary = manifest.get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError("Token shard manifest summary must be an object.")
+    validation_fraction = manifest.get("validation_fraction")
+    if (
+        not isinstance(validation_fraction, (int, float))
+        or isinstance(validation_fraction, bool)
+        or not 0.0 < validation_fraction < 1.0
+    ):
+        raise ValueError("Token shard manifest has an invalid validation_fraction.")
+    manifest_context = manifest.get("context_length")
+    if not isinstance(manifest_context, int) or isinstance(manifest_context, bool) or manifest_context < 1:
+        raise ValueError("Token shard manifest has an invalid context_length.")
 
     shard_records = manifest.get("shards")
     if not isinstance(shard_records, list) or not shard_records:
@@ -128,7 +149,10 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
         relative_path = record.get("path")
         if not isinstance(relative_path, str) or not relative_path.strip():
             raise ValueError(f"Shard record {index} requires a relative path.")
-        shard_path = (base_dir / relative_path).resolve()
+        relative = Path(relative_path)
+        if relative.is_absolute() or relative.name != relative_path or "\\" in relative_path:
+            raise ValueError(f"Shard path must be a simple relative filename: {relative_path}")
+        shard_path = (base_dir / relative).resolve()
         try:
             shard_path.relative_to(base_dir)
         except ValueError as error:
@@ -146,8 +170,11 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
                 f"Shard {relative_path} must contain at least {context_length + 1} tokens."
             )
         expected_bytes = token_count * itemsize
-        if shard_path.stat().st_size != expected_bytes:
+        actual_bytes = shard_path.stat().st_size
+        if actual_bytes != expected_bytes:
             raise ValueError(f"Shard byte size does not match token_count: {relative_path}")
+        if record.get("bytes") != actual_bytes:
+            raise ValueError(f"Shard manifest byte count does not match file size: {relative_path}")
         expected_hash = record.get("sha256")
         if not isinstance(expected_hash, str) or sha256_file(shard_path) != expected_hash:
             raise ValueError(f"Shard SHA-256 verification failed: {relative_path}")
@@ -164,7 +191,7 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
     for split in ("train", "validation"):
         if not loaded[split]:
             raise ValueError(f"Token shard manifest has no {split} shards.")
-        expected = manifest.get("summary", {}).get(f"{split}_tokens")
+        expected = summary.get(f"{split}_tokens")
         if expected != observed[split]:
             raise ValueError(f"Manifest {split} token count does not match its shard records.")
 
@@ -180,7 +207,7 @@ def load_sharded_token_splits(manifest_path, tokenizer, context_length):
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "storage_dtype": dtype_name,
         "storage_mode": "memory_mapped_shards",
-        "validation_fraction": float(manifest["validation_fraction"]),
+        "validation_fraction": float(validation_fraction),
         "train_shards": len(loaded["train"]),
         "validation_shards": len(loaded["validation"]),
         "source_corpus_sha256": manifest.get("source_corpus_sha256"),
