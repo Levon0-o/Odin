@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from odin.hashes import sha256_file
+from odin.instruction_data import validate_instruction_record
 from odin.reasoning import build_plan_prompt, validate_plan
 from odin.reasoning_eval import load_benchmark
 
@@ -194,13 +195,14 @@ def convert_reasoning_dataset(
             )
         seen_conversations.add(conversation_hash)
 
-        converted.append({
+        instruction_record = validate_instruction_record({
             "id": example_id,
             "source": source_name,
             "license": license_name,
             "use_allowed": True,
             "messages": messages,
-        })
+        }, line_number)
+        converted.append(instruction_record)
         source_counts[source_name] = source_counts.get(source_name, 0) + 1
         license_counts[license_name] = license_counts.get(license_name, 0) + 1
 
