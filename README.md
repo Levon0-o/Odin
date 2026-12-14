@@ -198,6 +198,32 @@ Use `/clear` to start a new conversation. The old saved conversation remains in 
 
 By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
 
+## Reasoning runtime (P1 foundation)
+
+The P1 branch adds a structured plan contract, dependency validation, plan review, progress-state tracking, a local checkpoint adapter, and a held-out structural benchmark.
+
+Validate a supplied plan or print the JSON Schema:
+
+```powershell
+python -m odin.reasoning --schema
+python -m odin.reasoning --validate-plan path\to\plan.json
+```
+
+Ask a trained local ODIN checkpoint to propose a plan:
+
+```powershell
+python -m odin.reasoning_model --checkpoint checkpoints/odin-planner.pt --task "Investigate a technical issue" --device cuda --max-new-tokens 1024
+```
+
+Evaluate a checkpoint on the example planning benchmark:
+
+```powershell
+python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset data/reasoning_eval.example.jsonl --output runs/reasoning-eval.json --device cuda
+```
+
+The default model context is currently only 128 tokens, which is too small for the full plan prompt. A planner checkpoint needs a larger context window and actual instruction training on properly licensed plan examples. The random/smoke-trained model is not expected to produce valid plans. The benchmark reports structural metrics, not general intelligence or factual reasoning accuracy.
+
+The plan progress runtime does not execute tools. Any future execution layer must separately enforce user permissions, approvals, input/output validation, and auditability.
 ## Architecture
 
 ```text
@@ -213,6 +239,9 @@ odin/
   tokenizer_train.py  BPE tokenizer training command
   native_backend.py   ctypes bridge to our optional native C++ library
   personality.py      runtime personality loader and bounded prompt builder
+  reasoning.py        structured plan contract, validation, review and progress state
+  reasoning_model.py  local ODIN checkpoint adapter for plan generation
+  reasoning_eval.py   held-out structural reasoning benchmark runner
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
