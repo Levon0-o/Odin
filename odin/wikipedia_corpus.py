@@ -241,7 +241,7 @@ def prepare_corpus(
         "retrieved_at": retrieved_at,
         "notice": (
             "Review page-specific notices and applicable license obligations. "
-            "use_allowed is true only when --accept-cc-by-sa-4.0 was supplied."
+            "use_allowed is true only after explicit acceptance at download time or approval after review."
         ),
     }
     _write_text(
