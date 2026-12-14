@@ -152,7 +152,7 @@ class ShardedTrainingTests(unittest.TestCase):
         manifest_data = json.loads(path.read_text(encoding="utf-8"))
         manifest_data["shards"][0]["path"] = "../outside.tok"
         path.write_text(json.dumps(manifest_data), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "escapes the manifest directory"):
+        with self.assertRaisesRegex(ValueError, "simple relative filename|escapes the manifest directory"):
             load_sharded_token_splits(path, self.tokenizer, 32)
 
     def test_deterministic_shard_bytes_for_same_sources(self):
