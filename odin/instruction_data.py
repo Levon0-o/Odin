@@ -329,11 +329,14 @@ def load_instruction_dataset(
     )
 
 
-def get_instruction_batch(data, target_mask, valid_starts, batch_size, context_length, device):
-    """Sample sequences with at least one supervised target and return its loss mask."""
+def get_instruction_batch(
+    data, target_mask, valid_starts, batch_size, context_length, device,
+    generator=None,
+):
+    """Sample supervised windows with an optional independent CPU RNG."""
     if valid_starts.numel() == 0:
         raise ValueError("No valid instruction windows are available.")
-    choices = torch.randint(0, valid_starts.numel(), (batch_size,))
+    choices = torch.randint(0, valid_starts.numel(), (batch_size,), generator=generator)
     starts = valid_starts[choices]
     offsets = torch.arange(context_length)
     indices = starts.unsqueeze(1) + offsets.unsqueeze(0)
