@@ -13,6 +13,7 @@ import torch
 from odin.config import load_model_config
 from odin.core.model import OdinModel
 from odin.optim import build_adamw_optimizer
+from odin.preflight import estimate_parameter_count
 from odin.tokenizer import load_tokenizer
 
 
@@ -111,6 +112,7 @@ def benchmark_training(
         error_message = None
         elapsed_samples = []
         peak_memory = None
+        memory_tracking_started = False
         try:
             model = OdinModel(model_config).to(device)
             model.train()
@@ -122,6 +124,7 @@ def benchmark_training(
             scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
             if device == "cuda":
                 torch.cuda.reset_peak_memory_stats(0)
+                memory_tracking_started = True
 
             total_steps = warmup_steps + steps
             tokens_per_optimizer_step = (
@@ -200,7 +203,7 @@ def benchmark_training(
                 torch.cuda.empty_cache()
 
         if status != "ok":
-            if device == "cuda":
+            if device == "cuda" and memory_tracking_started:
                 try:
                     peak_memory = int(torch.cuda.max_memory_allocated(0))
                 except RuntimeError:
@@ -242,6 +245,7 @@ def benchmark_training(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "benchmark": "synthetic_training_step",
         "model": model_config.__dict__,
+        "parameter_count": estimate_parameter_count(model_config),
         "settings": {
             "steps": steps,
             "warmup_steps": warmup_steps,
