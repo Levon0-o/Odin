@@ -152,7 +152,11 @@ def load_instruction_dataset(
     validation_fraction=0.1,
     seed=42,
 ):
-    """Load JSONL conversations, split by example ID, and mask all non-assistant targets.
+    """Load JSONL conversations, split by example ID, and mask non-assistant targets.
+
+    Short conversations are right-padded with token ID 0 to one context window;
+    padding targets are masked. Long conversations use windows that never cross
+    conversation boundaries.
 
     JSONL records require id, source, license, use_allowed=true and messages.
     The licence declaration is recorded, not independently verified.
@@ -173,6 +177,7 @@ def load_instruction_dataset(
     seen_content_hashes = set()
     source_counts = {}
     example_counts = {"train": 0, "validation": 0}
+    padding_counts = {"train": 0, "validation": 0}
     line_count = 0
 
     with source_path.open("r", encoding="utf-8") as stream:
@@ -235,6 +240,18 @@ def load_instruction_dataset(
             # Never create a sample whose input/target window crosses into another
             # conversation, even though examples share one compact backing buffer.
             example_mask = mask[example_token_start:]
+            # Short conversations are right-padded to one full context window.
+            # The causal model cannot attend backwards from real tokens into
+            # this padding, and the zero loss mask prevents padded positions
+            # from contributing targets. This lets concise examples train at
+            # larger model context lengths without dropping them.
+            minimum_window_length = context_length + 1
+            if len(example_mask) < minimum_window_length:
+                padding_length = minimum_window_length - len(example_mask)
+                tokens.extend([0] * padding_length)
+                mask.extend([0] * padding_length)
+                padding_counts[split_name] += padding_length
+                example_mask = mask[example_token_start:]
             local_starts = _valid_window_starts(example_mask, context_length)
             start_indices.extend(
                 example_token_start + int(start) for start in local_starts.tolist()
@@ -285,8 +302,12 @@ def load_instruction_dataset(
         "train_examples": example_counts["train"],
         "validation_examples": example_counts["validation"],
         "total_tokens": len(train_tensor) + len(validation_tensor),
-        "train_tokens": len(train_tensor),
-        "validation_tokens": len(validation_tensor),
+        "train_tokens": len(train_tensor) - padding_counts["train"],
+        "validation_tokens": len(validation_tensor) - padding_counts["validation"],
+        "train_buffer_tokens": len(train_tensor),
+        "validation_buffer_tokens": len(validation_tensor),
+        "train_padding_tokens": padding_counts["train"],
+        "validation_padding_tokens": padding_counts["validation"],
         "train_assistant_target_tokens": int(train_mask_tensor.sum().item()),
         "validation_assistant_target_tokens": int(validation_mask_tensor.sum().item()),
         "train_windows": int(train_starts.numel()),
@@ -294,6 +315,7 @@ def load_instruction_dataset(
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "validation_fraction": validation_fraction,
         "split_method": "sha256(seed, example_id)",
+        "short_example_policy": "right_pad_token_id_0_with_zero_loss_mask",
         "source_counts": source_counts,
         "licence_notice": (
             "Source and licence declarations are user supplied; ODIN does not "

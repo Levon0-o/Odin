@@ -272,11 +272,19 @@ def main():
         batch_size=batch_size,
         grad_accum_steps=grad_accum_steps,
         target_steps=target_steps,
-        train_tokens=len(train_data),
-        validation_tokens=len(val_data),
+        train_tokens=int(dataset_info.get("train_tokens", len(train_data))),
+        validation_tokens=int(dataset_info.get("validation_tokens", len(val_data))),
     )
     print(format_preflight_report(preflight_report))
     if train_target_mask is not None:
+        padding_total = (
+            int(dataset_info.get("train_padding_tokens", 0))
+            + int(dataset_info.get("validation_padding_tokens", 0))
+        )
+        print(
+            "Right-padding tokens (excluded from loss): "
+            f"{padding_total:,}"
+        )
         print(
             "Assistant-only targets: "
             f"train={dataset_info['train_assistant_target_tokens']:,}, "

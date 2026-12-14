@@ -106,6 +106,14 @@ class InstructionDatasetTests(unittest.TestCase):
         self.assertGreater(int(val_mask.sum()), 0)
         self.assertEqual(info["format"], "instruction_jsonl_v1")
         self.assertEqual(info["train_examples"] + info["validation_examples"], 20)
+        self.assertEqual(
+            info["train_buffer_tokens"] - info["train_tokens"],
+            info["train_padding_tokens"],
+        )
+        self.assertEqual(
+            info["validation_buffer_tokens"] - info["validation_tokens"],
+            info["validation_padding_tokens"],
+        )
 
         # The role prefix is excluded from loss, while answer text is supervised.
         decoded = self.tokenizer.decode(train.tolist())
@@ -133,14 +141,39 @@ class InstructionDatasetTests(unittest.TestCase):
         self.assertEqual(tuple(mask.shape), (4, 16))
         self.assertTrue(torch.all(mask.any(dim=1)))
 
-    def test_windows_never_cross_conversation_boundaries(self):
-        # The aggregate stream is long enough, but no individual example is
-        # long enough to make a context window. Concatenation must not hide this.
-        with self.assertRaisesRegex(ValueError, "train windows"):
-            load_instruction_dataset(
-                self.path, self.tokenizer, context_length=256,
-                validation_fraction=0.25, seed=7,
-            )
+    def test_short_examples_are_padded_without_supervising_padding(self):
+        context_length = 256
+        (
+            train, train_mask, train_starts,
+            validation, validation_mask, validation_starts, info,
+        ) = load_instruction_dataset(
+            self.path, self.tokenizer, context_length=context_length,
+            validation_fraction=0.25, seed=7,
+        )
+        self.assertGreater(train_starts.numel(), 0)
+        self.assertGreater(validation_starts.numel(), 0)
+        self.assertEqual(info["train_windows"], int(train_starts.numel()))
+        self.assertEqual(info["validation_windows"], int(validation_starts.numel()))
+
+        # Every short conversation gets exactly one fixed-size window. The
+        # final target positions added for padding are excluded from the loss.
+        window = context_length + 1
+        self.assertTrue(torch.all(train_starts.remainder(window) == 0))
+        start = int(train_starts[0])
+        target_mask = train_mask[start + 1:start + window].bool()
+        supervised_positions = torch.nonzero(target_mask, as_tuple=False).flatten()
+        self.assertGreater(supervised_positions.numel(), 0)
+        last_supervised = int(supervised_positions[-1])
+        self.assertTrue(torch.all(~target_mask[last_supervised + 1:]))
+
+        x, y, mask = get_instruction_batch(
+            train, train_mask, train_starts, batch_size=2,
+            context_length=context_length, device="cpu",
+        )
+        self.assertEqual(tuple(x.shape), (2, context_length))
+        self.assertEqual(tuple(y.shape), (2, context_length))
+        self.assertEqual(tuple(mask.shape), (2, context_length))
+        self.assertTrue(torch.all(mask.any(dim=1)))
 
     def test_requires_valid_supervised_windows_in_both_splits(self):
         self.path.write_text(

@@ -198,6 +198,49 @@ Use `/clear` to start a new conversation. The old saved conversation remains in 
 
 By default, checkpoints are stored at `checkpoints/odin-0.pt` and metrics are appended to `runs/odin-0/metrics.jsonl`. The checkpoint stores its tokenizer, so generation does not depend on a possibly changed local tokenizer file.
 
+## Reasoning runtime (P1 foundation)
+
+The P1 branch adds a structured plan contract, dependency validation, plan review, progress-state tracking, a local checkpoint adapter, and a held-out structural benchmark.
+
+Validate a supplied plan or print the JSON Schema:
+
+```powershell
+python -m odin.reasoning --schema
+python -m odin.reasoning --validate-plan path\to\plan.json
+```
+
+Ask a trained local ODIN checkpoint to propose a plan:
+
+```powershell
+python -m odin.reasoning_model --checkpoint checkpoints/odin-planner.pt --task "Investigate a technical issue" --device cuda --max-new-tokens 1024
+```
+
+Evaluate a checkpoint on the example planning benchmark:
+
+```powershell
+python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset data/reasoning_eval.example.jsonl --output runs/reasoning-eval.json --device cuda
+```
+
+The default model context is currently only 128 tokens, which is too small for the full plan prompt. A planner checkpoint needs a larger context window and actual instruction training on properly licensed plan examples. The random/smoke-trained model is not expected to produce valid plans. The benchmark reports structural metrics, not general intelligence or factual reasoning accuracy.
+
+The plan progress runtime does not execute tools. Any future execution layer must separately enforce user permissions, approvals, input/output validation, and auditability.
+## Reasoning training data (P1)
+
+ODIN's reasoning dataset converter turns reviewed task/plan JSONL records into the existing assistant-only instruction format. It checks plan structure and task identity, rejects duplicate tasks, prevents exact task overlap with the held-out reasoning benchmark, and writes a SHA-256 provenance manifest:
+
+```powershell
+python -m odin.reasoning_data --input data/reasoning_train.jsonl --output data/reasoning_instructions.jsonl --evaluation data/reasoning_eval.example.jsonl
+python -m odin.tokenizer_train --input data/reasoning_instructions.jsonl --vocab-size 512 --output artifacts/reasoning-tokenizer.json
+```
+
+Build the base checkpoint from a sufficiently large, diverse and properly licensed text corpus with the same model configuration and tokenizer, then instruction-tune it:
+
+```powershell
+python -m odin.train --data data/reasoning_instructions.jsonl --data-format instructions --model-config config/reasoning-model.json --training-config config/reasoning-training.json --tokenizer artifacts/reasoning-tokenizer.json --init-from checkpoints/reasoning-base.pt --steps 300 --checkpoint checkpoints/odin-planner.pt --metrics runs/reasoning-planner/metrics.jsonl
+python -m odin.reasoning_eval --checkpoint checkpoints/odin-planner.pt --dataset data/reasoning_eval.example.jsonl --output runs/reasoning-eval.json --device cuda
+```
+
+The included reasoning configs are conservative starting values (2048-token context, small model, batch size 1), not hardware-verified recommendations. Run preflight and confirm available CUDA memory before full training. Short instruction conversations are right-padded with their padding masked out of the loss. Licence declarations are recorded, not independently verified; only include material whose terms permit model-training use. Synthetic CI fixtures test the pipeline and are not a capable training corpus.
 ## Architecture
 
 ```text
@@ -213,6 +256,10 @@ odin/
   tokenizer_train.py  BPE tokenizer training command
   native_backend.py   ctypes bridge to our optional native C++ library
   personality.py      runtime personality loader and bounded prompt builder
+  reasoning.py        structured plan contract, validation, review and progress state
+  reasoning_model.py  local ODIN checkpoint adapter for plan generation
+  reasoning_eval.py   held-out structural reasoning benchmark runner
+  reasoning_data.py   validated task/plan to instruction-dataset converter
   train.py            training, evaluation, resume, checkpoint metadata
   generate.py         checkpoint-bound tokenizer and autoregressive generation
   chat.py             interactive prototype chat CLI
