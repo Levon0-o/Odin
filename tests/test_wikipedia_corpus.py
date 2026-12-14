@@ -80,9 +80,12 @@ class WikipediaCorpusTests(unittest.TestCase):
             parse_qs(urlparse(requests[0].full_url).query)["action"],
             ["query"],
         )
+        params = parse_qs(urlparse(requests[0].full_url).query)
+        self.assertEqual(params["exlimit"], ["1"])
+        self.assertEqual(params["titles"], ["Artificial intelligence"])
         self.assertIn("ODIN-TrainingCorpus", requests[0].get_header("User-agent"))
 
-    def test_fetch_pages_batches_requests_and_waits_between_batches(self):
+    def test_fetch_pages_uses_single_title_requests_and_respects_request_delay(self):
         requests = []
         waits = []
 
@@ -98,8 +101,9 @@ class WikipediaCorpusTests(unittest.TestCase):
         )
 
         self.assertEqual(pages, [])
-        self.assertEqual(len(requests), 2)
-        self.assertEqual(waits, [0.25])
+        self.assertEqual(len(requests), 21)
+        self.assertEqual(waits, [0.25] * 20)
+        self.assertTrue(all(len(parse_qs(urlparse(request.full_url).query)["titles"]) == 1 for request in requests))
 
     def test_prepare_corpus_writes_source_files_and_unapproved_manifest_by_default(self):
         page = {
