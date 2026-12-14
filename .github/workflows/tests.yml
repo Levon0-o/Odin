@@ -57,3 +57,11 @@ jobs:
           python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
           printf "smoke-test message\n/exit\n" | python -m odin.chat --checkpoint build/ci-odin.pt --save-history --memory-db build/ci-memory.sqlite3 --max-new-tokens 2
           python -m odin.memory --db build/ci-memory.sqlite3 list
+      - name: Smoke-test reasoning data preparation and training preflight
+        run: |
+          python tests/create_reasoning_fixture.py build
+          python -m odin.reasoning_data --input build/reasoning-plans.jsonl --output build/reasoning-instructions.jsonl --evaluation data/reasoning_eval.example.jsonl
+          test -f build/reasoning-instructions.jsonl.manifest.json
+          python -m odin.tokenizer_train --input build/reasoning-instructions.jsonl --vocab-size 512 --output build/reasoning-tokenizer.json
+          python -m odin.train --data build/reasoning-instructions.jsonl --data-format instructions --model-config config/reasoning-model.json --training-config config/reasoning-training.json --tokenizer build/reasoning-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-reasoning.pt --dry-run
+          test ! -e build/ci-reasoning.pt
