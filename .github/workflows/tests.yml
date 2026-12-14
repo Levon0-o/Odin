@@ -11,6 +11,7 @@ on:
       - feat/odin-5-training-profiler
       - feat/odin-6-training-plan
       - feat/odin-7-activation-checkpointing
+      - feat/odin-8-bfloat16-training
   pull_request:
     branches:
       - main
@@ -21,6 +22,7 @@ on:
       - feat/odin-4-sharded-training
       - feat/odin-5-training-profiler
       - feat/odin-6-training-plan
+      - feat/odin-7-activation-checkpointing
 
 concurrency:
   group: odin-tests-${{ github.ref }}
@@ -77,7 +79,7 @@ jobs:
         run: |
           python -m odin.training_plan --profile build/training-profile.json --dataset build/token-shards/manifest.json --tokenizer build/sharded-tokenizer.json --model-config config/model.json --training-config config/training.json --target-epochs 1.0 --output build/training-plan.json --training-config-output build/plan-training-config.json --checkpoint build/plan-pretrain.pt --metrics build/plan-metrics.jsonl
           test ! -e build/plan-pretrain.pt
-          python -c "import json; report=json.load(open('build/training-plan.json', encoding='utf-8')); config=json.load(open('build/plan-training-config.json', encoding='utf-8')); assert report['plan']['target_steps'] > 0; assert report['dataset']['train_tokens'] > 0; assert report['device'] == 'cpu'; assert config['batch_size'] == 2; assert config['grad_accum_steps'] == 1; assert config['max_steps'] == report['plan']['target_steps']; assert 'python -m odin.train' in report['training_command_powershell']"
+          python -c "import json; report=json.load(open('build/training-plan.json', encoding='utf-8')); config=json.load(open('build/plan-training-config.json', encoding='utf-8')); assert report['plan']['target_steps'] > 0; assert report['dataset']['train_tokens'] > 0; assert report['device'] == 'cpu'; assert config['batch_size'] == 2; assert config['grad_accum_steps'] == 1; assert config['max_steps'] == report['plan']['target_steps']; assert config['bfloat16'] is False; assert report['profile_measurement']['precision_mode'] == 'fp32'; assert 'python -m odin.train' in report['training_command_powershell']"
       - name: Smoke-test activation checkpointing profile, plan, and trainer resume
         run: |
           python -m odin.profile --data build/token-shards/manifest.json --data-format shards --model-config config/model.json --training-config config/training.json --tokenizer build/sharded-tokenizer.json --device cpu --batch-size 2 --grad-accum-steps 1 --warmup-steps 1 --measure-steps 2 --activation-checkpointing --output build/activation-profile.json
@@ -96,7 +98,7 @@ jobs:
           test ! -e build/ci-odin.pt
           python -m odin.train --steps 2 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1
           python -m odin.train --steps 3 --data data/train.txt --tokenizer artifacts/ci-tokenizer.json --device cpu --checkpoint build/ci-odin.pt --metrics build/ci-metrics.jsonl --save-interval 1 --resume
-          python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 and r['tokens_per_second'] > 0 and r['total_tokens_seen'] > 0 and r['mixed_precision'] is False for r in rows)"
+          python -c "import json; rows=[json.loads(line) for line in open('build/ci-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2, 3]; assert all(r['learning_rate'] > 0 and r['gradient_norm'] >= 0 and r['tokens_per_second'] > 0 and r['total_tokens_seen'] > 0 and r['mixed_precision'] is False and r['bfloat16'] is False and r['precision_mode'] == 'fp32' for r in rows)"
           python tests/create_instruction_fixture.py build
           python -m odin.train --data data/train.txt --model-config build/ci-instruction-model.json --training-config build/ci-instruction-training.json --tokenizer artifacts/ci-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-pretrained.pt --metrics build/ci-pretrained-metrics.jsonl --save-interval 1
           python -m odin.train --data build/ci-instructions.jsonl --data-format instructions --model-config build/ci-instruction-model.json --training-config build/ci-instruction-training.json --tokenizer artifacts/ci-tokenizer.json --init-from build/ci-pretrained.pt --steps 2 --device cpu --checkpoint build/ci-instruction.pt --metrics build/ci-instruction-metrics.jsonl --save-interval 1
