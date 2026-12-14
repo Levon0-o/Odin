@@ -494,6 +494,7 @@ def main():
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
                 "mixed_precision": mixed_precision,
+                "activation_checkpointing": activation_checkpointing,
                 "session_tokens_seen": session_tokens_seen,
                 "total_tokens_seen": total_tokens_seen,
                 "tokens_per_second": tokens_per_second,
