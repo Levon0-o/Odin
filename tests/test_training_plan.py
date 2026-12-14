@@ -130,6 +130,34 @@ class TrainingPlanTests(unittest.TestCase):
         self.assertFalse(result["mixed_precision"])
         self.assertTrue(result["bfloat16"])
 
+    def test_training_config_rejects_precision_mode_mismatch(self):
+        profile = sample_profile()
+        profile["precision_mode"] = "bf16"
+        with self.assertRaisesRegex(ValueError, "precision_mode does not match"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
+            )
+
+    def test_legacy_profile_without_precision_mode_infers_fp16(self):
+        profile = sample_profile()
+        profile["precision_mode"] = None
+        plan = calculate_training_plan(
+            profile,
+            train_tokens=10_000,
+            target_steps=5,
+        )
+        result = build_training_config(
+            {"warmup_steps": 1},
+            profile,
+            plan,
+            validation_fraction=0.1,
+        )
+        self.assertTrue(result["mixed_precision"])
+        self.assertFalse(result["bfloat16"])
+
     def test_training_config_rejects_simultaneous_fp16_and_bf16(self):
         profile = sample_profile()
         profile["bfloat16"] = True
