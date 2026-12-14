@@ -1,55 +1,49 @@
 # ODIN Search Discovery
 
-`odin.research_search` defines a provider-neutral interface for finding
-candidate public URLs in response to a research question.
+ODIN separates search-result discovery from page inspection and evidence
+evaluation. Search results are candidate URLs, not verified evidence.
 
-## Current capability
+## Provider interface
 
-- A provider implements `search(query, limit=...)` and returns
-  `SearchResult` objects.
-- ODIN validates and normalizes candidate HTTP(S) URLs.
-- Duplicate URLs are removed, including common tracking parameters and
-  fragments; provider order and metadata are retained.
-- The result limit is bounded.
-- Search snippets remain discovery hints. They are not evidence and do not
-  count as inspected sources.
+A provider implements `search(query, limit=...)` and returns
+`SearchResult` objects. `discover_sources` validates and normalizes public
+HTTP(S) URLs, removes duplicates and common tracking parameters, and preserves
+provider order and metadata.
 
-## Example adapter
+## SearXNG provider
+
+ODIN includes an adapter for a SearXNG instance that has its JSON output
+format enabled. Configure an instance whose use is permitted by its operator.
+No public instance is hardcoded, and no search service credentials are bundled.
 
 ```python
-from odin.research_search import SearchResult, discover_sources
+from odin.research_search import discover_sources
+from odin.research_searxng import SearXNGProvider
 
-
-class MyPermittedSearchProvider:
-    def search(self, query, *, limit=10):
-        # Call a search API whose terms permit this use.
-        # Convert its results into SearchResult objects.
-        return [
-            SearchResult(
-                url="https://example.org/article",
-                title="Example article",
-                snippet="A short discovery hint",
-                provider="my-search-api",
-            )
-        ][:limit]
-
-
+provider = SearXNGProvider("https://your-permitted-searxng-instance.example")
 candidates = discover_sources(
     "Do birds count as living dinosaurs?",
-    MyPermittedSearchProvider(),
+    provider,
     limit=10,
 )
+for candidate in candidates:
+    print(candidate.title, candidate.url)
 ```
 
-## Important boundaries
+The adapter requests the instance's `/search` endpoint with
+`format=json`, parses candidate URLs and metadata, and caps the response at
+2 MiB. The instance must enable JSON output. Respect the instance operator's
+terms, rate limits, and acceptable-use rules.
 
-- No search engine result pages are scraped by this module.
-- No search API provider is bundled yet. A concrete adapter must follow that
-  provider's API, terms, authentication, and rate limits.
-- Discovery does not fetch or verify candidate pages. Use
-  `odin.research_web.inspect_page(candidate.url)` for actual page inspection.
-- A candidate only counts as inspected after page inspection succeeds.
-- Do not bypass logins, paywalls, access controls, or site restrictions.
-- Search results can be incomplete, duplicated, stale, or misleading. ODIN
-  must compare inspected evidence and source provenance before drawing
-  conclusions.
+## Research pipeline status
+
+1. **Discovery:** provider interface and configurable SearXNG JSON adapter.
+2. **Inspection:** `odin.research_web.inspect_page(url)` fetches actual public
+   page text and metadata.
+3. **Evidence evaluation:** not yet automated. Snippets and titles must not be
+   treated as proof; claims need inspected excerpts and provenance.
+4. **Persistent research memory:** `odin.research_memory` stores sources,
+   claims, and evidence links.
+
+A discovered result counts as inspected only after page inspection succeeds.
+ODIN does not bypass logins, paywalls, access controls, or site restrictions.
