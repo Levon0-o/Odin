@@ -17,20 +17,23 @@ page-specific notices before approving the downloaded material. The legal
 status of model weights trained on ShareAlike text can depend on interpretation;
 this project does not make that determination for you.
 
-~~~~powershell
-python -m odin.wikipedia_corpus --max-articles 100
-~~~~
+Before downloading, review the CC BY-SA 4.0 terms and consider whether
+their attribution and ShareAlike obligations are suitable for your intended
+training and distribution plans. The legal status of model weights can be
+uncertain; this project does not decide that question for you.
 
-The default is deliberately unapproved (use_allowed: false). After reviewing
-the license and deciding that the intended use is permitted, download with
-explicit acceptance:
+Run this once only after you have decided to approve the license for this
+starter corpus:
 
 ~~~~powershell
 python -m odin.wikipedia_corpus --max-articles 100 --accept-cc-by-sa-4.0
 ~~~~
 
-Do not run the second command on top of a previous download unless you intend
-to replace it. The downloader refuses to overwrite existing output by default.
+Without the explicit flag, every source remains unapproved (use_allowed: false)
+and ODIN's corpus builder will refuse to build a training corpus. Inspect
+data/raw/wikipedia/ATTRIBUTION.md and each listed article for page-specific
+notices before training. The downloader refuses to overwrite existing output
+by default.
 
 ## 2. Build and audit the corpus
 
