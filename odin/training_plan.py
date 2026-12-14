@@ -119,27 +119,75 @@ def build_training_config(base_config, profile_report, plan, validation_fraction
     """Create a fresh-run training config matching the measured profile."""
     if not isinstance(base_config, dict):
         raise ValueError("Base training config must be a JSON object.")
-    profile = profile_report["profile"]
-    batch = profile_report["batch"]
+    if not isinstance(profile_report, dict) or not isinstance(plan, dict):
+        raise ValueError("Profile report and training plan must be JSON objects.")
+    profile = profile_report.get("profile")
+    batch = profile_report.get("batch")
+    if not isinstance(profile, dict) or not isinstance(batch, dict):
+        raise ValueError("Profile report is missing profile or batch metadata.")
+
+    if (
+        isinstance(validation_fraction, bool)
+        or not isinstance(validation_fraction, (int, float))
+        or not math.isfinite(validation_fraction)
+        or not 0.0 < validation_fraction < 1.0
+    ):
+        raise ValueError("validation_fraction must be finite and between zero and one.")
+
+    micro_batch = batch.get("micro_batch_size")
+    accumulation = batch.get("gradient_accumulation_steps")
+    target_steps = plan.get("target_steps")
+    for name, value in (
+        ("micro_batch_size", micro_batch),
+        ("gradient_accumulation_steps", accumulation),
+        ("target_steps", target_steps),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name} must be a positive integer.")
+
+    learning_rate = profile.get("learning_rate")
+    weight_decay = profile.get("weight_decay")
+    grad_clip = profile.get("gradient_clip")
+    for name, value in (
+        ("learning_rate", learning_rate),
+        ("weight_decay", weight_decay),
+        ("gradient_clip", grad_clip),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"Profile {name} must be a finite number.")
+    if learning_rate <= 0 or weight_decay < 0 or grad_clip <= 0:
+        raise ValueError("Profile learning_rate and gradient_clip must be positive; weight_decay cannot be negative.")
+
+    mixed_precision = profile_report.get("mixed_precision", False)
+    if not isinstance(mixed_precision, bool):
+        raise ValueError("Profile mixed_precision must be a boolean.")
+    if mixed_precision and profile_report.get("device") != "cuda":
+        raise ValueError("Mixed precision is only valid for a CUDA profile.")
+
     result = dict(base_config)
-    learning_rate = float(profile["learning_rate"])
     min_learning_rate = float(result.get("min_learning_rate", learning_rate * 0.1))
     if not math.isfinite(min_learning_rate) or min_learning_rate < 0:
         raise ValueError("Base min_learning_rate must be finite and non-negative.")
     result.update({
-        "batch_size": int(batch["micro_batch_size"]),
-        "grad_accum_steps": int(batch["gradient_accumulation_steps"]),
-        "mixed_precision": bool(profile_report.get("mixed_precision", False)),
-        "learning_rate": learning_rate,
+        "batch_size": micro_batch,
+        "grad_accum_steps": accumulation,
+        "mixed_precision": mixed_precision,
+        "learning_rate": float(learning_rate),
         "min_learning_rate": min(min_learning_rate, learning_rate),
-        "weight_decay": float(profile["weight_decay"]),
-        "grad_clip": float(profile["gradient_clip"]),
-        "max_steps": int(plan["target_steps"]),
-        "lr_decay_steps": int(plan["target_steps"]),
+        "weight_decay": float(weight_decay),
+        "grad_clip": float(grad_clip),
+        "max_steps": target_steps,
+        "lr_decay_steps": target_steps,
         "validation_fraction": float(validation_fraction),
     })
-    warmup = int(result.get("warmup_steps", 0))
-    result["warmup_steps"] = min(max(0, warmup), max(0, int(plan["target_steps"]) - 1))
+    warmup = result.get("warmup_steps", 0)
+    if isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0:
+        raise ValueError("Base warmup_steps must be a non-negative integer.")
+    result["warmup_steps"] = min(warmup, max(0, target_steps - 1))
     return result
 
 
