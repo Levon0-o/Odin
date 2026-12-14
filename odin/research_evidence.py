@@ -23,6 +23,12 @@ MAX_EXCERPT_LENGTH = 500
 MAX_TOTAL_EXCERPT_CHARS = 8_000
 VALID_STATES = {"unverified", "corroborated", "disputed", "expired"}
 VALID_STANCES = {"supports", "contradicts", "mentions"}
+DEFAULT_BRIEF_OPTIONS = {
+    "max_sources": 12,
+    "max_claims": 12,
+    "max_excerpt_chars": 160,
+    "max_total_excerpt_chars": 1_500,
+}
 
 
 class EvidenceBriefError(ValueError):
@@ -576,7 +582,9 @@ class ResearchSynthesisEngine:
         if brief_options is not None and not isinstance(brief_options, Mapping):
             raise TypeError("brief_options must be a mapping of evidence-brief limits.")
         self.generator = generator
-        self.brief_options = dict(brief_options or {})
+        self.brief_options = dict(
+            DEFAULT_BRIEF_OPTIONS if brief_options is None else brief_options
+        )
 
     def synthesize(self, report: Any) -> tuple[ResearchEvidenceBrief, EvidenceSynthesis]:
         brief = build_evidence_brief(report, **self.brief_options)
