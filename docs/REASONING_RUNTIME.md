@@ -1,0 +1,76 @@
+# ODIN Reasoning Runtime (P1 foundation)
+
+The reasoning runtime establishes a versioned contract for structured plans and
+tracks their progress. It is the interface between a future planner (including
+a local-model adapter) and future task-execution modules.
+
+It does **not** make the current randomly initialized language model capable of
+reasoning, generate plans on its own, browse the web, run code, or execute tools.
+The current command-line interface validates a proposed plan only.
+
+## Plan contract
+
+A plan contains the requested task, objective, observable acceptance criteria,
+and 1–32 uniquely identified steps. Each step has a kind, description,
+expected output, and explicit dependencies.
+
+Supported step kinds: \`understand\`, \`research\`, \`analyze\`, \`compute\`,
+\`execute\`, \`verify\`, and \`deliver\`.
+
+Dependencies must refer to existing steps and form a directed acyclic graph.
+Unknown fields are rejected rather than silently ignored. Plan schema version
+1 is intentionally strict.
+
+## Validation and review
+
+\`validate_plan\` validates the proposal. \`topological_steps\` returns a stable
+dependency-safe order. \`review_plan\` reports structural warnings for missing
+verification or delivery steps, duplicate titles, and unusually large
+dependency lists. Passing these checks does not prove that the plan is correct,
+complete, safe, or feasible.
+
+Print the JSON Schema:
+
+\`\`\`powershell
+python -m odin.reasoning --schema
+\`\`\`
+
+Validate a proposed plan:
+
+\`\`\`powershell
+python -m odin.reasoning --validate-plan path\to\plan.json
+\`\`\`
+
+## Progress state machine
+
+\`PlanExecution\` tracks each step through:
+
+\`pending -> running -> completed | failed\`
+
+A step can start only after all declared dependencies are completed. A failed
+step can be explicitly returned to pending with \`retry_step\`. State snapshots
+are serializable and restored with checks that replay the audit events and
+verify the saved statuses.
+
+This is tracking, not execution. Future tool integration needs separate
+permission checks, approval for consequential actions, input/output validation,
+and an auditable execution boundary. A plan step never grants itself permission
+to run a tool.
+
+## Model integration
+
+\`ReasoningEngine\` accepts an injected plan-generator adapter. It builds a
+model-facing prompt, receives a JSON proposal, checks that the proposal still
+addresses the original task, validates its structure, and returns review
+findings. No model backend is wired in yet.
+
+The next integration stage should connect this adapter to an ODIN checkpoint
+and evaluate it on held-out planning tasks. JSON validity is not a reasoning
+quality metric. The current model is still randomly initialized and must not
+be represented as a capable planner until measured evaluations support that.
+
+## Tests
+
+\`tests/test_reasoning.py\` covers validation, malformed proposals, DAG ordering,
+cycle detection, review findings, planner-adapter behavior, state transitions,
+retry behavior, and snapshot integrity.
