@@ -106,4 +106,5 @@ class ResearchMemoryTests(unittest.TestCase):
             )
 
 
-if __tests__;
+if __name__ == "__main__":
+    unittest.main()
