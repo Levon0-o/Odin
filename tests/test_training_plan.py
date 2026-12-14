@@ -7,6 +7,7 @@ def sample_profile():
     return {
         "device": "cuda",
         "mixed_precision": True,
+        "activation_checkpointing": True,
         "model": {
             "vocab_size": 320,
             "context_length": 512,
@@ -108,6 +109,43 @@ class TrainingPlanTests(unittest.TestCase):
                 sample_profile(),
                 train_tokens=0,
                 target_steps=10,
+            )
+
+    def test_training_config_carries_activation_checkpointing_from_profile(self):
+        profile = sample_profile()
+        plan = calculate_training_plan(
+            profile,
+            train_tokens=10_000,
+            target_steps=5,
+        )
+        result = build_training_config(
+            {"warmup_steps": 1},
+            profile,
+            plan,
+            validation_fraction=0.1,
+        )
+        self.assertTrue(result["activation_checkpointing"])
+
+    def test_training_config_defaults_activation_checkpointing_to_disabled(self):
+        profile = sample_profile()
+        profile.pop("activation_checkpointing")
+        result = build_training_config(
+            {"warmup_steps": 1},
+            profile,
+            {"target_steps": 5},
+            validation_fraction=0.1,
+        )
+        self.assertFalse(result["activation_checkpointing"])
+
+    def test_training_config_rejects_non_boolean_activation_checkpointing(self):
+        profile = sample_profile()
+        profile["activation_checkpointing"] = "yes"
+        with self.assertRaisesRegex(ValueError, "activation_checkpointing must be a boolean"):
+            build_training_config(
+                {"warmup_steps": 1},
+                profile,
+                {"target_steps": 5},
+                validation_fraction=0.1,
             )
 
     def test_training_config_rejects_mixed_precision_on_cpu_profile(self):
