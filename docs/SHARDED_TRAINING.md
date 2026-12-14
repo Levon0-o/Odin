@@ -8,7 +8,7 @@ First build a corpus with its provenance sidecar and train the tokenizer using o
 
 ```powershell
 python -m odin.corpus --root data/raw --manifest data/sources.json --output data/corpus.txt
-python -m odin.tokenizer_train --input data/corpus.txt --vocab-size 320 --output artifacts/tokenizer.json
+python -m odin.tokenizer_train --provenance data/corpus.txt.manifest.json --root data/raw --vocab-size 320 --output artifacts/tokenizer.json
 ```
 
 Then create token shards:
