@@ -32,6 +32,7 @@ from odin.instruction_data import get_instruction_batch, load_instruction_datase
 from odin.metrics import append_metric
 from odin.optim import build_adamw_optimizer
 from odin.preflight import build_preflight_report, format_preflight_report
+from odin.precision import resolve_precision_mode
 from odin.schedule import cosine_learning_rate
 from odin.tokenizer import load_tokenizer
 
@@ -239,7 +240,20 @@ def main():
     if save_interval < 1:
         parser.error("--save-interval must be at least 1")
 
-    mixed_precision = bool(training_config.get("mixed_precision", False)) and device == "cuda"
+    fp16_requested = training_config.get("mixed_precision", False)
+    bf16_requested = training_config.get("bfloat16", False)
+    if not isinstance(fp16_requested, bool) or not isinstance(bf16_requested, bool):
+        parser.error("mixed_precision and bfloat16 must be true or false in the training config.")
+    try:
+        precision = resolve_precision_mode(
+            device,
+            fp16_requested=fp16_requested,
+            bf16_requested=bf16_requested,
+        )
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    mixed_precision = precision.mixed_precision
+    bfloat16 = precision.bfloat16
     activation_checkpointing = training_config.get("activation_checkpointing", False)
     if not isinstance(activation_checkpointing, bool):
         parser.error("activation_checkpointing must be true or false in the training config.")
@@ -252,6 +266,7 @@ def main():
         "grad_clip": grad_clip,
         "grad_accum_steps": grad_accum_steps,
         "mixed_precision": mixed_precision,
+        "bfloat16": bfloat16,
         "activation_checkpointing": activation_checkpointing,
         "lr_schedule": "linear_warmup_cosine",
         "warmup_steps": warmup_steps,
@@ -270,7 +285,7 @@ def main():
         f"LR schedule: linear warmup {warmup_steps} steps, cosine decay "
         f"to {min_learning_rate:.2e} by step {lr_decay_steps}"
     )
-    print(f"Mixed precision: {'CUDA FP16' if mixed_precision else 'disabled'}")
+    print(f"Precision mode: {precision.name.upper()}")
     print(f"Activation checkpointing: {'enabled' if activation_checkpointing else 'disabled'}")
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
@@ -340,7 +355,7 @@ def main():
     optimizer = build_adamw_optimizer(
         model, learning_rate=learning_rate, weight_decay=weight_decay
     )
-    scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
+    scaler = torch.cuda.amp.GradScaler() if precision.use_grad_scaler else None
     start_step = 0
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     last_metrics = {}
@@ -372,6 +387,7 @@ def main():
         # Older ODIN checkpoints predate the optional activation checkpoint
         # setting. Treat their absent value as the disabled default.
         saved_settings.setdefault("activation_checkpointing", False)
+        saved_settings.setdefault("bfloat16", False)
         if saved_settings != train_settings:
             parser.error("Training settings differ from the checkpoint.")
         if int(checkpoint_training.get("seed", seed)) != seed:
@@ -431,15 +447,17 @@ def main():
             # Weight each microbatch by its supervised-token count so the
             # accumulated gradient equals one mean over the whole optimizer batch.
             loss_weight = supervised_targets / supervised_targets_per_update
-            if scaler is not None:
-                with torch.autocast(device_type="cuda", dtype=torch.float16):
+            if precision.autocast_dtype is not None:
+                with torch.autocast(
+                    device_type="cuda",
+                    dtype=precision.autocast_dtype,
+                ):
                     _, microbatch_loss = model(
                         x,
                         y,
                         loss_mask=loss_mask,
                         activation_checkpointing=activation_checkpointing,
                     )
-                scaler.scale(microbatch_loss * loss_weight).backward()
             else:
                 _, microbatch_loss = model(
                     x,
@@ -447,6 +465,9 @@ def main():
                     loss_mask=loss_mask,
                     activation_checkpointing=activation_checkpointing,
                 )
+            if scaler is not None:
+                scaler.scale(microbatch_loss * loss_weight).backward()
+            else:
                 (microbatch_loss * loss_weight).backward()
             accumulated_loss += microbatch_loss.detach() * loss_weight
 
@@ -494,6 +515,8 @@ def main():
                 "learning_rate": current_learning_rate,
                 "gradient_norm": float(gradient_norm.detach().cpu()),
                 "mixed_precision": mixed_precision,
+                "bfloat16": bfloat16,
+                "precision_mode": precision.name,
                 "activation_checkpointing": activation_checkpointing,
                 "session_tokens_seen": session_tokens_seen,
                 "total_tokens_seen": total_tokens_seen,
