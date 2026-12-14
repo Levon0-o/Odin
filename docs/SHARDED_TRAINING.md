@@ -21,6 +21,8 @@ The shard builder re-hashes each normalized source file against the corpus prove
 
 Each document is tokenized independently, with a newline separator inserted between documents. This deliberately prevents BPE merges from crossing source-document boundaries. Token IDs are stored as uint8 for the byte tokenizer or int32 for byte-BPE.
 
+When using BPE, the provenance-aware tokenizer command applies the same document-level split and fits merges only on the training-side documents. The shard builder verifies the tokenizer's provenance fingerprint and checks that every recorded tokenizer-training document belongs to the training split. It rejects generic BPE tokenizers whose training split cannot be established. The tokenizer fit is capped at 1,000,000 bytes by default (`--max-training-bytes`) to bound the current Python BPE trainer's memory and runtime; this sample is for learning merge rules, not the language model's full pretraining corpus.
+
 ## Train from shards
 
 Use the shard manifest as `--data` and select `--data-format shards`:
