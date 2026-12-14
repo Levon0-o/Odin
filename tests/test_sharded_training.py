@@ -1,3 +1,4 @@
+import array
 import json
 import tempfile
 import unittest
@@ -242,6 +243,53 @@ class ShardedTrainingTests(unittest.TestCase):
         )
         self.assertEqual(manifest["tokenizer_type"], "byte_bpe")
         self.assertEqual(manifest["tokenizer_training_split_policy"], "final_documents_by_manifest_order")
+
+    def test_loader_rejects_out_of_vocabulary_bpe_token_even_with_matching_hash(self):
+        training_text, document_paths, provenance_hash, _ = (
+            _training_text_from_provenance(
+                self.provenance,
+                self.sources,
+                validation_fraction=0.2,
+                max_training_bytes=1_000_000,
+            )
+        )
+        tokenizer = ByteBPETokenizer.train(
+            training_text,
+            vocab_size=280,
+            metadata={
+                "source_provenance_sha256": provenance_hash,
+                "training_split_policy": "final_documents_by_manifest_order",
+                "training_document_paths": document_paths,
+            },
+        )
+        tokenizer_path = self.root / "range-check-tokenizer.json"
+        tokenizer.save(tokenizer_path)
+        output = self.root / "range-check-shards"
+        manifest = build_token_shards(
+            self.provenance,
+            self.sources,
+            tokenizer_path,
+            output,
+            validation_fraction=0.2,
+            max_shard_tokens=256,
+            context_length=32,
+        )
+        shard_record = manifest["shards"][0]
+        shard_path = output / shard_record["path"]
+        values = array.array("I")
+        with shard_path.open("rb") as stream:
+            values.fromfile(stream, shard_record["token_count"])
+        values[0] = tokenizer.vocab_size
+        with shard_path.open("wb") as stream:
+            values.tofile(stream)
+
+        manifest_path = output / "manifest.json"
+        stored_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        stored_manifest["shards"][0]["sha256"] = sha256_file(shard_path)
+        manifest_path.write_text(json.dumps(stored_manifest), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "Token ID outside tokenizer vocabulary"):
+            load_sharded_token_splits(manifest_path, tokenizer, 32)
 
     def test_builder_rejects_bpe_tokenizer_without_train_only_provenance(self):
         tokenizer = ByteBPETokenizer.train(
