@@ -202,6 +202,9 @@ def convert_reasoning_dataset(
             "use_allowed": True,
             "messages": messages,
         }, line_number)
+        # validate_instruction_record normalizes the training fields but its
+        # normalized return value omits this permission attestation.
+        instruction_record["use_allowed"] = True
         converted.append(instruction_record)
         source_counts[source_name] = source_counts.get(source_name, 0) + 1
         license_counts[license_name] = license_counts.get(license_name, 0) + 1
