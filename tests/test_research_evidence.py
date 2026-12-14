@@ -211,6 +211,17 @@ class EvidenceSynthesisValidationTests(unittest.TestCase):
         self.assertNotIn("https://example.com/unavailable", markdown)
         self.assertEqual(len(synthesis.citations), 4)
 
+    def test_markdown_renderer_escapes_untrusted_source_title_and_url(self):
+        report = sample_report()
+        report["sources"][0]["title"] = "Source [bad](https://evil.example)"
+        report["sources"][0]["canonical_url"] = "https://example.org/path)evil"
+        brief = build_evidence_brief(report)
+        synthesis = validate_evidence_synthesis(valid_synthesis(brief), brief)
+        markdown = synthesis.render_markdown(brief)
+        self.assertIn(r"Source \\[bad\\]", markdown)
+        self.assertIn("%29", markdown)
+        self.assertNotIn("](https://evil.example)", markdown)
+
     def test_accepts_json_string_payload(self):
         synthesis = validate_evidence_synthesis(
             json.dumps(valid_synthesis(self.brief)),
