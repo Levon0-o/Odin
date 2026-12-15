@@ -162,7 +162,7 @@ class VoiceFoundationTests(unittest.TestCase):
                 return self
 
             def tobytes(self, order="C"):
-                return b"\\x00" * (self.size * 4)
+                return bytes(self.size * 4)
 
         fake_audio = FakeAudio()
         fake_sd = SimpleNamespace(rec=lambda *args, **kwargs: fake_audio)
@@ -189,7 +189,7 @@ class VoiceFoundationTests(unittest.TestCase):
                 return self
 
             def tobytes(self, order="C"):
-                return b"\\x00" * (self.size * 4)
+                return bytes(self.size * 4)
 
         fake_sd = SimpleNamespace(rec=lambda *args, **kwargs: SilentAudio())
         with patch.dict(sys.modules, {"sounddevice": fake_sd}):
