@@ -11,6 +11,7 @@ on:
       - feat/odin-5-streaming-token-cache
       - feat/odin-6-hardware-benchmark
       - feat/odin-7-first-pretraining
+      - feat/odin-8-evaluation-engine
   pull_request:
     branches:
       - main
@@ -22,6 +23,7 @@ on:
       - feat/odin-5-streaming-token-cache
       - feat/odin-6-hardware-benchmark
       - feat/odin-7-first-pretraining
+      - feat/odin-8-evaluation-engine
 
 concurrency:
   group: odin-tests-${{ github.ref }}
