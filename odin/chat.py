@@ -72,6 +72,12 @@ def run_chat(args, model, cfg, tokenizer, personality, store=None):
             answer = "[ODIN generated no visible text.]"
 
         print(f"ODIN> {answer}")
+        if getattr(args, "speak_replies", False):
+            try:
+                from odin.jarvis.voice import VoiceError, speak_text
+                speak_text(answer)
+            except VoiceError as exc:
+                print(f"ODIN voice warning: {exc}")
         history.extend([
             {"role": "user", "content": user_text},
             {"role": "assistant", "content": answer},
@@ -94,6 +100,7 @@ def main():
         help="Override the default behaviour profile from config/personality.json.",
     )
     parser.add_argument("--max-new-tokens", type=int, default=64)
+    parser.add_argument("--speak-replies", action="store_true", help="Speak ODIN replies using an installed Windows voice.")
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--save-history", action="store_true", help="Opt in to saving chat history locally.")

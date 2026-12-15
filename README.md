@@ -415,6 +415,16 @@ tests/
 
 Only use datasets whose provenance and licence permit the intended use. Keep dataset manifests and preprocessing scripts in version control; do not commit large datasets or private material.
 
+## JARVIS foundation
+
+ODIN includes a provider-neutral JARVIS contract and an `OdinProvider` that
+runs the repository's own checkpoint. Optional microphone capture and Windows
+speech output are available through `pip install -e ".[voice]"`; the chat CLI
+can speak replies with `python -m odin.chat --speak-replies`. No Ollama, cloud
+inference provider, or third-party pretrained model weights are included.
+Speech recognition and wake-word activation remain future ODIN-native work.
+See [docs/JARVIS.md](docs/JARVIS.md) for scope and limitations.
+
 ## Runtime behaviour profiles
 
 ODIN's chat runtime loads editable instructions from `personality/`. These files shape the prompt sent to the model; they do not alter model weights or grant the model tools or permissions.

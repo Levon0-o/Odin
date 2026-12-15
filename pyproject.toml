@@ -12,3 +12,9 @@ dependencies = ["torch>=2.2"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["odin*"]
+
+[project.optional-dependencies]
+voice = [
+    "sounddevice>=0.5,<1",
+    "pyttsx3>=2.99,<3",
+]
