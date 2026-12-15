@@ -44,7 +44,7 @@ The report includes checkpoint hashes, dataset manifest hash (when supplied), do
 Run the focused tests:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest tests.test_evaluate_bpb -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_evaluate_bpb.py' -v
 ```
 
 Run the complete test suite:
