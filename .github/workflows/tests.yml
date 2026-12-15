@@ -112,5 +112,5 @@ jobs:
           python -c "from odin.research_synthesis_eval import load_evaluation_cases; cases=load_evaluation_cases('data/research_synthesis_eval.example.jsonl'); assert len(cases) == 2; assert any(case.required_claim_ids for case in cases)"
       - name: Smoke-test controlled learning-rate sweep
         run: |
-          python -m odin.lr_sweep --data data/train.txt --model-config build/benchmark-model.json --training-config config/training.json --tokenizer artifacts/ci-tokenizer.json --evaluation-data build/heldout.txt --learning-rates 0.0001,0.0003 --steps 2 --seed 42 --device cpu --context-mode bytes --byte-context 32 --output-dir build/lr-sweep
+          python -m odin.lr_sweep --data data/train.txt --model-config build/benchmark-model.json --training-config config/training.json --tokenizer artifacts/ci-tokenizer.json --evaluation-data build/heldout.txt --learning-rates 0.0001,0.0003 --steps 2 --seed 42 --device cpu --context-mode bytes --byte-context 128 --output-dir build/lr-sweep
           python -c "import json; report=json.load(open('build/lr-sweep/report.json', encoding='utf-8')); assert len(report['trials']) == 2; assert all(item['status'] == 'completed' for item in report['trials']); assert report['selection']['best_learning_rate'] in (0.0001, 0.0003)"
