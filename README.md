@@ -20,6 +20,7 @@ An independently developed language-model project. ODIN starts with randomly ini
 - File-backed memory mapping for byte-token corpora and compact uint32 token buffers for BPE data, avoiding one Python integer object per token during model data loading.
 - Optional chunked byte-BPE token-cache generation with source/tokenizer fingerprints and memory-mapped int32 loading, so repeated training runs do not need to re-tokenize the full corpus into RAM.
 - A synthetic hardware benchmark that measures ODIN Transformer/AdamW throughput and peak CUDA memory across candidate micro-batches before selecting real training settings.
+- A controlled learning-rate sweep that starts each candidate from the same random seed, holds the training setup fixed, and ranks checkpoints on the same independent BPB evaluation set.
 - Decoder-only Transformer with rotary positional embeddings (RoPE), RMSNorm, SwiGLU feed-forward blocks, tied input/output embeddings, fused scaled-dot-product attention, and incremental KV-cached generation.
 - Random parameter initialization with shared token embedding/output projection weights.
 - Next-token training objective with AdamW, matrix-only weight decay, configurable gradient accumulation, gradient clipping, linear LR warmup and cosine decay.
@@ -149,6 +150,23 @@ python -m odin.benchmark --model-config config/reasoning-model.json --tokenizer 
 ```
 
 The report compares tokens/second and peak CUDA memory. It does not save weights or replace the corpus-backed preflight. See [docs/HARDWARE_BENCHMARK.md](docs/HARDWARE_BENCHMARK.md) for interpreting the results.
+
+### Compare learning rates on held-out data
+
+Run matched training trials and rank the resulting checkpoints by bits-per-byte
+on the same independent evaluation documents:
+
+```powershell
+python -m odin.lr_sweep --data data/corpus.txt --model-config config/first-pretraining-model.json --training-config config/first-pretraining-training.json --tokenizer artifacts/tokenizer.json --evaluation-manifest data/test-sources.json --evaluation-data-root data/raw-test/wikipedia --learning-rates 0.0001,0.0002,0.0003 --steps 200 --seed 42 --device cuda --context-mode bytes --byte-context 1024 --output-dir runs/lr-sweep
+```
+
+All trials use the same initialization seed and training settings; only the
+learning rate and proportionally scaled minimum change. Each trial writes its
+own checkpoint and metrics, and `report.json` records hashes and held-out
+scores. Use a new output directory for each experiment. See
+[docs/TRAINING_EXPERIMENTS.md](docs/TRAINING_EXPERIMENTS.md) for the comparison
+contract and limitations.
+
 
 ### Check a training run before allocating the model
 
