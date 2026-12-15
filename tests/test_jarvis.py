@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import numpy as np
 import torch
 
 from odin.checkpoint import save_checkpoint
@@ -150,10 +149,23 @@ class VoiceFoundationTests(unittest.TestCase):
             AudioClip(samples=b"\x00" * 4, sample_rate=16000, frames=2)
 
     def test_microphone_recording_is_explicit_and_returns_pcm_clip(self):
-        fake_audio = np.full((32_000, 1), 0.02, dtype=np.float32)
-        fake_sd = SimpleNamespace(
-            rec=lambda *args, **kwargs: fake_audio,
-        )
+        class FakeAudio:
+            size = 32_000
+
+            def __abs__(self):
+                return self
+
+            def max(self):
+                return 0.02
+
+            def reshape(self, *_shape):
+                return self
+
+            def tobytes(self, order="C"):
+                return b"\\x00" * (self.size * 4)
+
+        fake_audio = FakeAudio()
+        fake_sd = SimpleNamespace(rec=lambda *args, **kwargs: fake_audio)
         statuses = []
         with patch.dict(sys.modules, {"sounddevice": fake_sd}):
             clip = record_microphone(seconds=2, on_status=statuses.append)
@@ -164,8 +176,22 @@ class VoiceFoundationTests(unittest.TestCase):
         self.assertIn("MIC ACTIVE", statuses[0])
 
     def test_microphone_rejects_silence(self):
-        fake_audio = np.zeros((32_000, 1), dtype=np.float32)
-        fake_sd = SimpleNamespace(rec=lambda *args, **kwargs: fake_audio)
+        class SilentAudio:
+            size = 32_000
+
+            def __abs__(self):
+                return self
+
+            def max(self):
+                return 0.0
+
+            def reshape(self, *_shape):
+                return self
+
+            def tobytes(self, order="C"):
+                return b"\\x00" * (self.size * 4)
+
+        fake_sd = SimpleNamespace(rec=lambda *args, **kwargs: SilentAudio())
         with patch.dict(sys.modules, {"sounddevice": fake_sd}):
             with self.assertRaises(VoiceError):
                 record_microphone(seconds=2)
