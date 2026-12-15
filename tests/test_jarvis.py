@@ -12,7 +12,7 @@ import torch
 from odin.checkpoint import save_checkpoint
 from odin.config import ModelConfig
 from odin.core.model import OdinModel
-from odin.jarvis.providers.base import AIMessage, AIProvider, AIProviderError, serialize_messages
+from odin.jarvis.providers.base import AIMessage, AIProvider, serialize_messages
 from odin.jarvis.providers.odin import OdinProvider
 from odin.jarvis.voice import (
     AudioClip,
@@ -128,8 +128,12 @@ class OdinProviderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             provider = self._make_provider(folder)
             with self.assertRaises(ValueError):
-                provider.temperature = 0.0
-                provider._complete_sync([AIMessage("user", "hello")])
+                OdinProvider(
+                    provider.checkpoint_path,
+                    personality_dir=Path(folder) / "personality",
+                    device="cpu",
+                    temperature=0.0,
+                )
             with self.assertRaises(ValueError):
                 OdinProvider(
                     provider.checkpoint_path,

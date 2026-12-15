@@ -85,6 +85,6 @@ PowerShell, cmd.exe, Python eval, or another command interpreter.
 Run the JARVIS unit tests and the full project suite:
 
 ```powershell
-python -m unittest tests.test_jarvis -v
-python -m unittest discover -s tests
+python -m unittest discover -s tests -p "test_jarvis.py" -v
+python -m unittest discover -s tests -v
 ```

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feat/odin-11-jarvis-foundation
       - feat/odin-1-reasoning-runtime
       - feat/odin-2-evidence-grounding
       - feat/odin-3-corpus-audit
@@ -15,6 +16,7 @@ on:
       - feat/odin-9-run-diagnostics
   pull_request:
     branches:
+      - feat/odin-10-best-checkpoint
       - main
       - feat/odin-0-training-foundation
       - feat/odin-1-reasoning-runtime
