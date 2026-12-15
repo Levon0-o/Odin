@@ -49,7 +49,7 @@ class EvaluateTokenStreamTests(unittest.TestCase):
         self.assertEqual(result["predicted_bytes"], 9)
         self.assertEqual(result["windows"], 3)
         self.assertEqual(result["maximum_input_tokens"], 4)
-        self.assertAlmostEqual(result["bits_per_byte"], 5.0 / 9.0)
+        self.assertAlmostEqual(result["bits_per_byte"], 1.0)
         self.assertEqual(
             [inputs.shape[1] for inputs, _ in model.windows],
             [4, 4, 1],
@@ -73,7 +73,7 @@ class EvaluateTokenStreamTests(unittest.TestCase):
         self.assertEqual(result["predicted_bytes"], sum(byte_lengths[1:]))
         self.assertEqual(result["windows"], 3)
         self.assertEqual(result["maximum_input_bytes"], 4)
-        self.assertAlmostEqual(result["bits_per_byte"], 1.0)
+        self.assertAlmostEqual(result["bits_per_byte"], 5.0 / 9.0)
         self.assertEqual(
             [inputs.shape[1] for inputs, _ in model.windows],
             [2, 2, 1],
