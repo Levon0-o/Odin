@@ -2,6 +2,7 @@
 
 import argparse
 import bisect
+import codecs
 import json
 import math
 from pathlib import Path
@@ -108,8 +109,12 @@ def _load_document(path, title, expected_hash=None, expected_bytes=None):
     if expected_hash is not None and expected_hash != actual_hash:
         raise ValueError(f"Evaluation document SHA-256 mismatch: {path}")
 
-    # Ensure evaluation data is valid UTF-8 before tokenization.
-    path.read_bytes().decode("utf-8", errors="strict")
+    # Validate UTF-8 incrementally so large documents do not need a second full copy in memory.
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            decoder.decode(chunk)
+    decoder.decode(b"", final=True)
 
     return {
         "title": str(title),
@@ -287,6 +292,8 @@ def evaluate_checkpoint(
     document_results = []
 
     for document in documents:
+        if sha256_file(document["path"]) != document["sha256"]:
+            raise ValueError("Document SHA-256 changed during evaluation: " + str(document["path"]))
         tokens, raw_bytes = load_token_data(document["path"], tokenizer)
         if raw_bytes != document["raw_bytes"]:
             raise ValueError(f"Document changed during evaluation: {document['path']}")
