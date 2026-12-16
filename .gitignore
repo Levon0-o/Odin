@@ -15,3 +15,4 @@ data/corpus.txt.manifest.json
 .DS_Store
 
 data/odin_memory.sqlite3*
+*.egg-info/

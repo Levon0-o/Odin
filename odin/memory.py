@@ -4,12 +4,17 @@ from pathlib import Path
 
 
 class ConversationStore:
-    """Opt-in, local-only SQLite storage for ODIN conversation messages."""
+    """Opt-in, local-only SQLite storage for ODIN conversation messages.
+
+    The desktop UI creates this store on its main thread and performs database
+    operations on its single reply worker. Cross-thread use is enabled for that
+    serialized access pattern; callers must not use one store concurrently.
+    """
 
     def __init__(self, path="data/odin_memory.sqlite3"):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(self.path)
+        self.connection = sqlite3.connect(self.path, check_same_thread=False)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA journal_mode = WAL")

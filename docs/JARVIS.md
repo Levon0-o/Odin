@@ -35,7 +35,7 @@ future ODIN-native recognizer.
 | `app/jarvis/providers/openai_compatible.py` | Not transferred | Hosted inference is explicitly excluded |
 | `app/jarvis/voice.py` | `odin/jarvis/voice.py` | Explicit microphone capture and Windows speech output; no Whisper weights |
 | `app/jarvis/voice_commands.py` | Not copied verbatim | NEXUS phrases navigate NEXUS-specific workspaces; ODIN needs its own safe tool contracts |
-| `app/ui/jarvis_page.py` | Not copied verbatim | It is tightly coupled to PySide6 and Ollama/cloud settings; ODIN currently has a CLI runtime |
+| `app/ui/jarvis_page.py` | Not copied verbatim | Its provider settings are tightly coupled to Ollama/cloud; ODIN has its own local-only PySide6 interface |
 
 ## Components
 
@@ -44,7 +44,7 @@ future ODIN-native recognizer.
 `OdinProvider` loads a checkpoint using ODIN's safe checkpoint loader,
 reconstructs the model and its checkpoint-bound tokenizer, loads the selected
 ODIN personality, builds the bounded chat prompt, and generates a response.
-Its interface is asynchronous so a future desktop UI can call it without
+Its interface is asynchronous so the desktop UI can call it without
 blocking its event loop. The model generation itself runs in a worker thread.
 
 The inherited streaming method currently emits one completed response chunk.
@@ -68,13 +68,53 @@ pip install -e ".[voice]"
 The audio recorder and speaker load their optional dependencies only when used.
 They do not load model weights.
 
+## Desktop chat interface (P12)
+
+P12 adds an optional PySide6 desktop chat application and a reusable
+conversation-session layer.
+
+### Desktop application
+
+Install the UI dependency and launch the application:
+
+```powershell
+python -m pip install -e ".[desktop]"
+python -m odin.jarvis.desktop --checkpoint checkpoints/odin-0.pt --device auto
+```
+
+The window loads an ODIN checkpoint in a worker thread and runs each inference
+request away from the Qt event loop. It uses `OdinProvider` directly; there is
+no hosted inference, Ollama service, or external model download. A checkpoint
+must already exist and must have been produced by ODIN.
+
+The first desktop slice includes:
+- Local checkpoint selection and asynchronous loading.
+- A single active chat with bounded in-memory context.
+- Background response generation so the interface remains responsive.
+- A new-conversation control.
+- An explicit local-history checkbox, off by default.
+
+The desktop UI currently displays each completed answer as one response. It
+does not claim token-level streaming.
+
+### Conversation session
+
+`JarvisConversation` wraps the provider-neutral contract. It validates user
+input, preserves bounded user/assistant context, appends a turn only after a
+successful response, and can attach ODIN's existing SQLite `ConversationStore`.
+Calling `enable_memory` is an explicit opt-in. Disabling memory closes the store
+but does not delete previously saved conversations. Starting a new chat creates
+a new saved conversation rather than erasing the old one.
+
+PySide6 is optional and is not required for the core unit tests. Voice I/O
+remains separately optional through the `voice` dependency extra.
+
 ## Current limitations
 
-This milestone does not yet include a desktop chat UI, continuous wake word,
-speech-to-text engine, camera/screenshot vision, PC file search, application
-control, general tool execution, map/landmark matching or persistent JARVIS
-memory. ODIN's existing conversation-history system remains available through
-`odin.chat --save-history`.
+The desktop chat UI and opt-in session persistence are now available. The
+project still does not include continuous wake-word detection, a speech-to-text
+engine, camera/screenshot vision, PC file search, application control, general
+tool execution, map/landmark matching or a previous-conversation browser.
 
 Desktop actions must be implemented as individually reviewed tools with
 explicit permissions. Free-form model output must never be passed directly to
