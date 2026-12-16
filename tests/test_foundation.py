@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -119,6 +120,29 @@ class MemoryTests(unittest.TestCase):
                     ["user", "assistant", "user"],
                 )
                 self.assertEqual(history[-1]["content"], "second question")
+
+    def test_store_supports_serialized_worker_thread_access(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with ConversationStore(Path(folder) / "memory.sqlite3") as store:
+                conversation_id = store.create_conversation()
+                errors = []
+
+                def append_from_worker():
+                    try:
+                        store.append_message(
+                            conversation_id, "user", "worker-thread message"
+                        )
+                    except Exception as error:
+                        errors.append(error)
+
+                worker = threading.Thread(target=append_from_worker)
+                worker.start()
+                worker.join(timeout=5)
+
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(errors, [])
+                history = store.load_messages(conversation_id)
+                self.assertEqual(history[0]["content"], "worker-thread message")
 
     def test_history_limit_returns_the_newest_messages(self):
         with tempfile.TemporaryDirectory() as folder:
