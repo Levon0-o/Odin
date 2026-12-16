@@ -35,7 +35,7 @@ future ODIN-native recognizer.
 | `app/jarvis/providers/openai_compatible.py` | Not transferred | Hosted inference is explicitly excluded |
 | `app/jarvis/voice.py` | `odin/jarvis/voice.py` | Explicit microphone capture and Windows speech output; no Whisper weights |
 | `app/jarvis/voice_commands.py` | Not copied verbatim | NEXUS phrases navigate NEXUS-specific workspaces; ODIN needs its own safe tool contracts |
-| `app/ui/jarvis_page.py` | Not copied verbatim | It is tightly coupled to PySide6 and Ollama/cloud settings; ODIN currently has a CLI runtime |
+| `app/ui/jarvis_page.py` | Not copied verbatim | Its provider settings are tightly coupled to Ollama/cloud; ODIN has its own local-only PySide6 interface |
 
 ## Components
 
@@ -44,7 +44,7 @@ future ODIN-native recognizer.
 `OdinProvider` loads a checkpoint using ODIN's safe checkpoint loader,
 reconstructs the model and its checkpoint-bound tokenizer, loads the selected
 ODIN personality, builds the bounded chat prompt, and generates a response.
-Its interface is asynchronous so a future desktop UI can call it without
+Its interface is asynchronous so the desktop UI can call it without
 blocking its event loop. The model generation itself runs in a worker thread.
 
 The inherited streaming method currently emits one completed response chunk.
@@ -111,11 +111,10 @@ remains separately optional through the `voice` dependency extra.
 
 ## Current limitations
 
-This milestone does not yet include a desktop chat UI, continuous wake word,
-speech-to-text engine, camera/screenshot vision, PC file search, application
-control, general tool execution, map/landmark matching or persistent JARVIS
-memory. ODIN's existing conversation-history system remains available through
-`odin.chat --save-history`.
+The desktop chat UI and opt-in session persistence are now available. The
+project still does not include continuous wake-word detection, a speech-to-text
+engine, camera/screenshot vision, PC file search, application control, general
+tool execution, map/landmark matching or a previous-conversation browser.
 
 Desktop actions must be implemented as individually reviewed tools with
 explicit permissions. Free-form model output must never be passed directly to
