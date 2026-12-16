@@ -326,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         def _append(self, role: str, content: str) -> None:
-            self.transcript.appendPlainText(f"{role}\\n{content.strip()}\\n")
+            self.transcript.appendPlainText(f"{role}\n{content.strip()}\n")
 
         def _browse_checkpoint(self) -> None:
             selected, _ = QFileDialog.getOpenFileName(
