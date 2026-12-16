@@ -363,6 +363,10 @@ def main(argv: list[str] | None = None) -> int:
         def _model_loaded(self, provider: OdinProvider) -> None:
             if self.session is not None:
                 self.session.close()
+                self.memory_toggle.blockSignals(True)
+                self.memory_toggle.setChecked(False)
+                self.memory_toggle.blockSignals(False)
+                self.transcript.clear()
             self.provider = provider
             self.session = JarvisConversation(provider)
             self.model_status.setText(f"READY · {provider.model_id}")
@@ -378,8 +382,12 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         def _model_failed(self, error: str) -> None:
-            self.model_status.setText("MODEL LOAD FAILED")
-            self.runtime_status.setText("OFFLINE")
+            if self.session is None:
+                self.model_status.setText("MODEL LOAD FAILED")
+                self.runtime_status.setText("OFFLINE")
+            else:
+                self.model_status.setText("LOAD FAILED · PREVIOUS MODEL READY")
+                self.runtime_status.setText("ODIN ONLINE")
             self._append("ERROR", error)
 
         def _loader_finished(self) -> None:
