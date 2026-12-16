@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from odin.jarvis.desktop import desktop_main, render_message_markup
+from odin.jarvis.desktop import main as desktop_main, render_message_markup
 from odin.jarvis.providers.base import AIMessage, AIProvider, AIReply
 from odin.jarvis.session import JarvisConversation
 from odin.memory import ConversationStore
