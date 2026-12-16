@@ -87,6 +87,13 @@ request away from the Qt event loop. It uses `OdinProvider` directly; there is
 no hosted inference, Ollama service, or external model download. A checkpoint
 must already exist and must have been produced by ODIN.
 
+P13 refines the same application into a structured desktop workspace:
+- A dedicated sidebar separates session controls, checkpoint selection, and the local-only execution policy.
+- The main workspace separates the conversation, message composer, and runtime state.
+- User, ODIN, system, and error messages use distinct transcript treatments.
+- Message content is HTML-escaped before rendering; text is displayed as content and never interpreted as markup.
+- The visual redesign does not change model loading, inference, memory opt-in, or checkpoint formats.
+
 The first desktop slice includes:
 - Local checkpoint selection and asynchronous loading.
 - A single active chat with bounded in-memory context.
