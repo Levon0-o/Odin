@@ -6,6 +6,8 @@ on:
       - main
       - feat/odin-11-jarvis-foundation
       - feat/odin-12-jarvis-desktop
+      - feat/odin-12-jarvis-desktop
+      - feat/odin-13-jarvis-desktop-ui
       - feat/odin-1-reasoning-runtime
       - feat/odin-2-evidence-grounding
       - feat/odin-3-corpus-audit
