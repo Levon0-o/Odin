@@ -44,7 +44,7 @@ Check that the audit reports 200 conversations, non-empty train and validation s
 The trainer requires an exact match between the initialization checkpoint's model configuration and tokenizer. Run this from the P15 worktree root:
 
 ```powershell
-..\Odin\.venv\Scripts\python.exe -c "from dataclasses import replace; from odin.checkpoint import load_checkpoint; from odin.config import load_model_config; from odin.tokenizer import load_tokenizer; tok=load_tokenizer('artifacts/byte-bpe-clean-768.json'); cfg=replace(load_model_config('../Odin/runs/bpe-clean-768-model.json'), vocab_size=tok.vocab_size); ckpt=load_checkpoint('../Odin/runs/p9-learning-rate-sweep/trial-03/checkpoint.pt', 'cpu'); assert ckpt.get('config') == cfg.__dict__, 'Model config mismatch'; assert ckpt.get('tokenizer') == tok.to_dict(), 'Tokenizer mismatch'; print('P9 checkpoint, model config and tokenizer match.')"
+..\Odin\.venv\Scripts\python.exe -c "from dataclasses import replace; from odin.checkpoint import load_checkpoint; from odin.config import load_model_config; from odin.tokenizer import load_tokenizer; tok=load_tokenizer('../Odin/artifacts/byte-bpe-clean-768.json'); cfg=replace(load_model_config('../Odin/runs/bpe-clean-768-model.json'), vocab_size=tok.vocab_size); ckpt=load_checkpoint('../Odin/runs/p9-learning-rate-sweep/trial-03/checkpoint.pt', 'cpu'); assert ckpt.get('config') == cfg.__dict__, 'Model config mismatch'; assert ckpt.get('tokenizer') == tok.to_dict(), 'Tokenizer mismatch'; print('P9 checkpoint, model config and tokenizer match.')"
 ```
 
 This checks the checkpoint metadata without creating a model or changing weights.
