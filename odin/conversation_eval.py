@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import re
 import sys
 from dataclasses import asdict, dataclass
@@ -268,8 +269,12 @@ def load_cases(path: str | Path) -> tuple[ConversationCase, ...]:
 def score_response(case: ConversationCase, response: str) -> CaseResult:
     """Score whether any phrase in each expected group appears in the response."""
     normalized = " ".join(str(response).casefold().split())
+    def contains_phrase(phrase: str) -> bool:
+        pattern = r"(?<!\w)" + re.escape(phrase) + r"(?!\w)"
+        return re.search(pattern, normalized) is not None
+
     hits = sum(
-        any(term in normalized for term in group)
+        any(contains_phrase(term) for term in group)
         for group in case.expected_any
     )
     total = len(case.expected_any)
@@ -297,6 +302,10 @@ async def evaluate_cases(
     sampling: dict[str, Any] | None = None,
 ) -> EvaluationReport:
     """Evaluate every case independently; one failed generation does not stop the run."""
+    if not cases:
+        raise ValueError("At least one conversation case is required.")
+    if not math.isfinite(float(timeout)) or timeout <= 0:
+        raise ValueError("timeout must be a finite positive number.")
     results: list[CaseResult] = []
     for case in cases:
         try:
@@ -411,9 +420,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.max_new_tokens < 1 or args.top_k < 1:
         parser.error("--max-new-tokens and --top-k must be positive.")
-    if not 0.0 < args.temperature:
+    if not math.isfinite(args.temperature) or args.temperature <= 0:
         parser.error("--temperature must be finite and positive.")
-    if not 0.0 < args.timeout:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive.")
 
     try:
