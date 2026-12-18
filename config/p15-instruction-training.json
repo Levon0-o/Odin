@@ -1,0 +1,18 @@
+{
+  "batch_size": 1,
+  "grad_accum_steps": 4,
+  "mixed_precision": true,
+  "bfloat16": false,
+  "activation_checkpointing": false,
+  "learning_rate": 0.00001,
+  "min_learning_rate": 0.000001,
+  "warmup_steps": 5,
+  "lr_decay_steps": 60,
+  "weight_decay": 0.01,
+  "max_steps": 60,
+  "eval_interval": 10,
+  "eval_iters": 5,
+  "validation_fraction": 0.1,
+  "grad_clip": 1,
+  "seed": 42
+}
