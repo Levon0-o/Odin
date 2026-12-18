@@ -90,8 +90,9 @@ must already exist and must have been produced by ODIN.
 P13 refines the same application into a structured desktop workspace:
 - A dedicated sidebar separates session controls, checkpoint selection, and the local-only execution policy.
 - The main workspace separates the conversation, message composer, and runtime state.
-- User, ODIN, system, and error messages use distinct transcript treatments.
-- Message content is HTML-escaped before rendering; text is displayed as content and never interpreted as markup.
+- User messages align right; ODIN replies align left; system and error notices use separate visual treatments.
+- Transcript bubbles are native Qt widgets with plain-text labels, so model and user output is never interpreted as HTML.
+- Loading a checkpoint clears the pre-load welcome state before showing the active model status.
 - The visual redesign does not change model loading, inference, memory opt-in, or checkpoint formats.
 
 The first desktop slice includes:
