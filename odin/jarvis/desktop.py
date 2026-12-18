@@ -7,28 +7,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import html
 from pathlib import Path
 
 
-def render_message_markup(role: str, content: str) -> str:
-    """Render a safely escaped chat message for the rich-text transcript."""
+def message_presentation(role: str) -> tuple[str, str]:
+    """Return a fixed style name and label for a transcript message role."""
     variants = {
-        "YOU": ("user", "YOU"),
-        "ODIN": ("assistant", "ODIN"),
-        "SYSTEM": ("system", "SYSTEM"),
-        "ERROR": ("error", "ERROR"),
+        "YOU": ("UserBubble", "YOU"),
+        "ODIN": ("AssistantBubble", "ODIN"),
+        "SYSTEM": ("SystemBubble", "SYSTEM"),
+        "ERROR": ("ErrorBubble", "ERROR"),
     }
-    variant, label = variants.get(str(role).strip().upper(), ("system", "SYSTEM"))
-    safe_content = html.escape(str(content).strip(), quote=True)
-    safe_content = safe_content.replace("\r\n", "\n").replace("\r", "\n")
-    safe_content = safe_content.replace("\n", "<br>")
-    return (
-        f'<div class="message {variant}">'
-        f'<p class="message-meta">{label}</p>'
-        f'<div class="message-bubble">{safe_content}</div>'
-        "</div>"
-    )
+    return variants.get(str(role).strip().upper(), ("SystemBubble", "SYSTEM"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        from PySide6.QtCore import Qt, QThread, Signal
+        from PySide6.QtCore import Qt, QThread, QTimer, Signal
         from PySide6.QtWidgets import (
             QApplication,
             QCheckBox,
@@ -65,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
             QLineEdit,
             QMainWindow,
             QPushButton,
-            QTextBrowser,
+            QScrollArea,
+            QSizePolicy,
             QVBoxLayout,
             QWidget,
         )
@@ -291,60 +282,18 @@ def main(argv: list[str] | None = None) -> int:
             transcript_header.addWidget(transcript_hint)
             transcript_layout.addLayout(transcript_header)
 
-            self.transcript = QTextBrowser()
-            self.transcript.setObjectName("Transcript")
-            self.transcript.setReadOnly(True)
-            self.transcript.setOpenLinks(False)
-            self.transcript.setOpenExternalLinks(False)
-            self.transcript.setPlaceholderText(
-                "Your conversation will appear here after a model is loaded."
-            )
-            self.transcript.document().setDefaultStyleSheet(
-                """
-                .message { margin-top: 14px; margin-bottom: 20px; }
-                .message-meta {
-                    color: #8496a5;
-                    font-family: "Segoe UI";
-                    font-size: 8pt;
-                    font-weight: 700;
-                    letter-spacing: 1px;
-                    margin: 0 0 7px 2px;
-                }
-                .message-bubble {
-                    color: #dce6ed;
-                    background-color: #14212c;
-                    border: 1px solid #263948;
-                    border-radius: 10px;
-                    padding: 11px 13px;
-                    font-family: "Segoe UI";
-                    font-size: 10pt;
-                    line-height: 1.45;
-                }
-                .user .message-meta { color: #72cdb8; }
-                .user .message-bubble {
-                    background-color: #142a2a;
-                    border-color: #285047;
-                }
-                .assistant .message-meta { color: #91b9d1; }
-                .assistant .message-bubble {
-                    background-color: #152431;
-                    border-color: #304657;
-                }
-                .system .message-meta { color: #b6a879; }
-                .system .message-bubble {
-                    color: #b9c5cd;
-                    background-color: #171f27;
-                    border-color: #2a3640;
-                }
-                .error .message-meta { color: #e19a8c; }
-                .error .message-bubble {
-                    color: #edc0b8;
-                    background-color: #2a1c1d;
-                    border-color: #5a3333;
-                }
-                """
-            )
-            transcript_layout.addWidget(self.transcript, 1)
+            self.transcript_scroll = QScrollArea()
+            self.transcript_scroll.setObjectName("TranscriptScroll")
+            self.transcript_scroll.setWidgetResizable(True)
+            self.transcript_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            self.messages_host = QWidget()
+            self.messages_host.setObjectName("MessagesHost")
+            self.messages_layout = QVBoxLayout(self.messages_host)
+            self.messages_layout.setContentsMargins(14, 8, 14, 14)
+            self.messages_layout.setSpacing(5)
+            self.messages_layout.addStretch(1)
+            self.transcript_scroll.setWidget(self.messages_host)
+            transcript_layout.addWidget(self.transcript_scroll, 1)
             main_layout.addWidget(transcript_panel, 1)
 
             composer_panel = QFrame()
@@ -508,19 +457,53 @@ def main(argv: list[str] | None = None) -> int:
                     border: 1px solid #253744;
                     border-radius: 13px;
                 }
+                QScrollArea#TranscriptScroll {
+                    background: transparent;
+                    border: none;
+                }
+                QWidget#MessagesHost { background: transparent; }
                 QLabel#TranscriptHint, QLabel#FooterNote {
                     color: #71838f;
                     font-size: 8pt;
                     font-weight: 650;
                     letter-spacing: 0.5px;
                 }
-                QTextBrowser#Transcript {
-                    color: #dce6ed;
-                    background: transparent;
-                    border: none;
-                    padding: 15px 19px;
-                    selection-background-color: #285c56;
+                QFrame#UserBubble {
+                    background: #142a2a;
+                    border: 1px solid #285047;
+                    border-radius: 11px;
                 }
+                QFrame#AssistantBubble {
+                    background: #152431;
+                    border: 1px solid #304657;
+                    border-radius: 11px;
+                }
+                QFrame#SystemBubble {
+                    background: #171f27;
+                    border: 1px solid #2a3640;
+                    border-radius: 9px;
+                }
+                QFrame#ErrorBubble {
+                    background: #2a1c1d;
+                    border: 1px solid #5a3333;
+                    border-radius: 9px;
+                }
+                QLabel#MessageRole {
+                    color: #8496a5;
+                    font-size: 8pt;
+                    font-weight: 750;
+                    letter-spacing: 1px;
+                }
+                QFrame#UserBubble QLabel#MessageRole { color: #72cdb8; }
+                QFrame#AssistantBubble QLabel#MessageRole { color: #91b9d1; }
+                QFrame#SystemBubble QLabel#MessageRole { color: #b6a879; }
+                QFrame#ErrorBubble QLabel#MessageRole { color: #e19a8c; }
+                QLabel#MessageBody {
+                    color: #dce6ed;
+                    font-size: 10pt;
+                }
+                QFrame#SystemBubble QLabel#MessageBody { color: #b9c5cd; }
+                QFrame#ErrorBubble QLabel#MessageBody { color: #edc0b8; }
                 QLineEdit {
                     color: #e4edf3;
                     background: #0c151d;
@@ -601,10 +584,63 @@ def main(argv: list[str] | None = None) -> int:
                 """
             )
 
+        def _clear_transcript(self) -> None:
+            while self.messages_layout.count():
+                item = self.messages_layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+            self.messages_layout.addStretch(1)
+
         def _append(self, role: str, content: str) -> None:
-            self.transcript.append(render_message_markup(role, content))
-            scrollbar = self.transcript.verticalScrollBar()
-            scrollbar.setValue(scrollbar.maximum())
+            bubble_name, label_text = message_presentation(role)
+            row = QWidget()
+            row.setObjectName("MessageRow")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(4, 5, 4, 5)
+            row_layout.setSpacing(0)
+
+            bubble = QFrame()
+            bubble.setObjectName(bubble_name)
+            maximum_width = 760 if bubble_name == "UserBubble" else 860
+            if bubble_name in {"SystemBubble", "ErrorBubble"}:
+                maximum_width = 980
+            bubble.setMaximumWidth(maximum_width)
+            bubble.setSizePolicy(
+                QSizePolicy.Policy.Preferred,
+                QSizePolicy.Policy.Minimum,
+            )
+            bubble_layout = QVBoxLayout(bubble)
+            bubble_layout.setContentsMargins(14, 10, 14, 11)
+            bubble_layout.setSpacing(6)
+
+            role_label = QLabel(label_text)
+            role_label.setObjectName("MessageRole")
+            body_label = QLabel(str(content).strip())
+            body_label.setObjectName("MessageBody")
+            body_label.setTextFormat(Qt.TextFormat.PlainText)
+            body_label.setWordWrap(True)
+            body_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            body_label.setMaximumWidth(maximum_width - 30)
+            bubble_layout.addWidget(role_label)
+            bubble_layout.addWidget(body_label)
+
+            if bubble_name == "UserBubble":
+                row_layout.addStretch(1)
+                row_layout.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight)
+            else:
+                row_layout.addWidget(bubble, 0, Qt.AlignmentFlag.AlignLeft)
+                row_layout.addStretch(1)
+
+            if self.messages_layout.count():
+                last = self.messages_layout.takeAt(self.messages_layout.count() - 1)
+                del last
+            self.messages_layout.addWidget(row)
+            self.messages_layout.addStretch(1)
+            scrollbar = self.transcript_scroll.verticalScrollBar()
+            QTimer.singleShot(0, lambda bar=scrollbar: bar.setValue(bar.maximum()))
 
         def _browse_checkpoint(self) -> None:
             selected, _ = QFileDialog.getOpenFileName(
@@ -646,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
                 self.memory_toggle.blockSignals(True)
                 self.memory_toggle.setChecked(False)
                 self.memory_toggle.blockSignals(False)
-                self.transcript.clear()
+            self._clear_transcript()
             self.provider = provider
             self.session = JarvisConversation(provider)
             self.model_status.setText(f"READY  ·  {provider.model_id}")
@@ -724,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
             if self.session is None or self.reply_worker is not None:
                 return
             self.session.clear()
-            self.transcript.clear()
+            self._clear_transcript()
             self._append("SYSTEM", "New conversation started.")
 
         def _toggle_memory(self, enabled: bool) -> None:
