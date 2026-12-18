@@ -1,0 +1,12 @@
+{"id":"addition-basic","category":"math","messages":[{"role":"user","content":"What is 7 + 5? Answer with only the number."}],"expected_any":[["12"]]}
+{"id":"percentage-basic","category":"math","messages":[{"role":"user","content":"What is 10 percent of 200? Answer with only the number."}],"expected_any":[["20"]]}
+{"id":"metres-to-kilometres","category":"units","messages":[{"role":"user","content":"How many kilometres are 1000 metres? Give a concise answer."}],"expected_any":[["1 km","1 kilometre","1 kilometer"]]}
+{"id":"abs-expansion","category":"automotive","messages":[{"role":"user","content":"In a car, what does ABS stand for?"}],"expected_any":[["anti-lock braking system","anti lock braking system","antilock braking system"]]}
+{"id":"petrol-engine-basics","category":"automotive","messages":[{"role":"user","content":"Name two basic things a petrol engine needs for combustion."}],"expected_any":[["air"],["fuel"]]}
+{"id":"petrol-follow-up","category":"multi_turn","messages":[{"role":"user","content":"My car has a petrol engine."},{"role":"assistant","content":"Understood. Your car has a petrol engine."},{"role":"user","content":"What fuel does it use?"}],"expected_any":[["petrol","gasoline"]]}
+{"id":"polish-translation","category":"language","messages":[{"role":"user","content":"Translate 'good morning' into Polish. Give only the translation."}],"expected_any":[["dzień dobry","dzien dobry"]]}
+{"id":"photosynthesis-basics","category":"science","messages":[{"role":"user","content":"Name the energy source plants use for photosynthesis."}],"expected_any":[["sunlight","sun light","light from the sun"]]}
+{"id":"meeting-confirmation","category":"writing","messages":[{"role":"user","content":"Write one polite sentence confirming that you can attend a meeting tomorrow. Include the exact words 'I can attend'."}],"expected_any":[["i can attend"]]}
+{"id":"workshop-hours-summary","category":"summarization","messages":[{"role":"user","content":"Summarize this in one short sentence: The workshop is closed on Sundays and opens at 8 AM on Mondays."}],"expected_any":[["sunday","sundays"],["8 am"],["monday","mondays"]]}
+{"id":"python-list-length","category":"programming","messages":[{"role":"user","content":"Which built-in Python function returns the number of items in a list?"}],"expected_any":[["len"]]}
+{"id":"hamlet-author","category":"general_knowledge","messages":[{"role":"user","content":"Who wrote the play Hamlet?"}],"expected_any":[["william shakespeare","shakespeare"]]}
