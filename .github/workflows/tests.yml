@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/odin-11-jarvis-foundation
+      - feat/odin-14-instruction-evaluation
       - feat/odin-1-reasoning-runtime
       - feat/odin-2-evidence-grounding
       - feat/odin-3-corpus-audit
@@ -16,6 +17,7 @@ on:
       - feat/odin-9-run-diagnostics
   pull_request:
     branches:
+      - feat/odin-11-jarvis-foundation
       - feat/odin-10-best-checkpoint
       - main
       - feat/odin-0-training-foundation
@@ -106,9 +108,13 @@ jobs:
           python -m odin.run_report --metrics build/ci-metrics.jsonl --output-json build/ci-run-report.json --output-markdown build/ci-run-report.md --fail-on-warnings
           python -c "import json; report=json.load(open('build/ci-run-report.json', encoding='utf-8')); markdown=open('build/ci-run-report.md', encoding='utf-8').read(); assert report['status'] == 'passed'; assert report['records_in_run'] == 3; assert report['loss']['best_validation_step'] in (1, 2, 3); assert report['configuration']['precision_mode'] == 'fp32'; assert 'Best validation loss' in markdown"
           python tests/create_instruction_fixture.py build
+          python -m odin.instruction_audit --data build/ci-instructions.jsonl --tokenizer artifacts/ci-tokenizer.json --context-length 32 --validation-fraction 0.2 --seed 42 --report build/ci-instruction-audit.json
+          python -c "import json; report=json.load(open('build/ci-instruction-audit.json', encoding='utf-8')); assert report['dataset']['record_count'] == 40; assert report['dataset']['train_assistant_target_tokens'] > 0; assert report['dataset']['validation_assistant_target_tokens'] > 0"
           python -m odin.train --data data/train.txt --model-config build/ci-instruction-model.json --training-config build/ci-instruction-training.json --tokenizer artifacts/ci-tokenizer.json --steps 2 --device cpu --checkpoint build/ci-pretrained.pt --metrics build/ci-pretrained-metrics.jsonl --save-interval 1
           python -m odin.train --data build/ci-instructions.jsonl --data-format instructions --model-config build/ci-instruction-model.json --training-config build/ci-instruction-training.json --tokenizer artifacts/ci-tokenizer.json --init-from build/ci-pretrained.pt --steps 2 --device cpu --checkpoint build/ci-instruction.pt --metrics build/ci-instruction-metrics.jsonl --save-interval 1
           python -c "import json; rows=[json.loads(line) for line in open('build/ci-instruction-metrics.jsonl', encoding='utf-8')]; assert [r['step'] for r in rows] == [1, 2]; assert all(r['data_format'] == 'instructions' and r['supervised_targets_per_optimizer_step'] > 0 for r in rows)"
+          python -m odin.conversation_eval --checkpoint build/ci-instruction.pt --dataset data/conversation_eval.v1.jsonl --output build/ci-conversation-eval.json --device cpu --max-new-tokens 2 --temperature 0.1 --top-k 1 --timeout 60
+          python -c "import json; report=json.load(open('build/ci-conversation-eval.json', encoding='utf-8')); assert report['total_cases'] == 12; assert len(report['results']) == 12; assert len(report['checkpoint_sha256']) == 64"
           python -m odin.generate --checkpoint build/ci-odin.pt --prompt "ODIN" --tokens 4
           printf "This is a held-out evaluation sentence for the ODIN smoke test.\n" > build/heldout.txt
           python -m odin.evaluate --checkpoint build/ci-odin.pt --data build/heldout.txt --device cpu
