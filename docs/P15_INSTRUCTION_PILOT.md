@@ -30,7 +30,7 @@ Use the exact tokenizer from the P9 Trial03 checkpoint and the same 1024-token c
 ```powershell
 ..\Odin\.venv\Scripts\python.exe -m odin.instruction_audit `
     --data "data\p15-instructions.seed.jsonl" `
-    --tokenizer "artifacts\byte-bpe-clean-768.json" `
+    --tokenizer "..\Odin\artifacts\byte-bpe-clean-768.json" `
     --context-length 1024 `
     --validation-fraction 0.1 `
     --seed 42 `
@@ -57,7 +57,7 @@ This checks the checkpoint metadata without creating a model or changing weights
     --data-format instructions `
     --model-config "..\Odin\runs\bpe-clean-768-model.json" `
     --training-config "config\p15-instruction-training.json" `
-    --tokenizer "artifacts\byte-bpe-clean-768.json" `
+    --tokenizer "..\Odin\artifacts\byte-bpe-clean-768.json" `
     --init-from "..\Odin\runs\p9-learning-rate-sweep\trial-03\checkpoint.pt" `
     --steps 60 `
     --device cuda `
