@@ -59,6 +59,15 @@ class ConversationBenchmarkTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+    def test_committed_held_out_benchmark_has_twelve_cases(self):
+        benchmark = Path(__file__).resolve().parents[1] / "data" / "conversation_eval.v1.jsonl"
+
+        cases = load_cases(benchmark)
+
+        self.assertEqual(len(cases), 12)
+        self.assertTrue(any(len(case.messages) > 1 for case in cases))
+        self.assertEqual(len({case.case_id for case in cases}), 12)
+
     def test_loads_single_turn_and_multi_turn_cases(self):
         records = [
             self.record(),
