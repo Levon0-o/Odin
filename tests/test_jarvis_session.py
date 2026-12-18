@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from odin.jarvis.desktop import main as desktop_main
+from odin.jarvis.desktop import main as desktop_main, message_presentation
 from odin.jarvis.providers.base import AIMessage, AIProvider, AIReply
 from odin.jarvis.session import JarvisConversation
 from odin.memory import ConversationStore
@@ -12,6 +12,27 @@ from odin.memory import ConversationStore
 class DesktopModuleTests(unittest.TestCase):
     def test_desktop_entrypoint_imports_without_loading_optional_qt(self):
         self.assertTrue(callable(desktop_main))
+
+    def test_message_roles_map_to_fixed_widget_styles(self):
+        self.assertEqual(message_presentation("YOU"), ("UserBubble", "YOU"))
+        self.assertEqual(
+            message_presentation("ODIN"),
+            ("AssistantBubble", "ODIN"),
+        )
+        self.assertEqual(
+            message_presentation("SYSTEM"),
+            ("SystemBubble", "SYSTEM"),
+        )
+        self.assertEqual(
+            message_presentation("ERROR"),
+            ("ErrorBubble", "ERROR"),
+        )
+
+    def test_unknown_message_role_uses_safe_system_style(self):
+        self.assertEqual(
+            message_presentation('user" onclick="bad'),
+            ("SystemBubble", "SYSTEM"),
+        )
 
 
 class FakeProvider(AIProvider):
