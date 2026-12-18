@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from odin.jarvis.desktop import main as desktop_main, render_message_markup
+from odin.jarvis.desktop import main as desktop_main, message_presentation
 from odin.jarvis.providers.base import AIMessage, AIProvider, AIReply
 from odin.jarvis.session import JarvisConversation
 from odin.memory import ConversationStore
@@ -13,21 +13,26 @@ class DesktopModuleTests(unittest.TestCase):
     def test_desktop_entrypoint_imports_without_loading_optional_qt(self):
         self.assertTrue(callable(desktop_main))
 
-    def test_transcript_markup_escapes_untrusted_message_content(self):
-        markup = render_message_markup("YOU", '<script>alert("x")</script>\n& hello')
+    def test_message_roles_map_to_fixed_widget_styles(self):
+        self.assertEqual(message_presentation("YOU"), ("UserBubble", "YOU"))
+        self.assertEqual(
+            message_presentation("ODIN"),
+            ("AssistantBubble", "ODIN"),
+        )
+        self.assertEqual(
+            message_presentation("SYSTEM"),
+            ("SystemBubble", "SYSTEM"),
+        )
+        self.assertEqual(
+            message_presentation("ERROR"),
+            ("ErrorBubble", "ERROR"),
+        )
 
-        self.assertNotIn("<script>", markup)
-        self.assertIn("&lt;script&gt;", markup)
-        self.assertIn("alert(&quot;x&quot;)", markup)
-        self.assertIn("<br>&amp; hello", markup)
-        self.assertIn('class="message user"', markup)
-
-    def test_transcript_role_uses_a_fixed_safe_variant(self):
-        markup = render_message_markup('assistant" onclick="bad', "hello")
-
-        self.assertIn('class="message system"', markup)
-        self.assertNotIn("onclick", markup)
-        self.assertIn("<p class=\"message-meta\">SYSTEM</p>", markup)
+    def test_unknown_message_role_uses_safe_system_style(self):
+        self.assertEqual(
+            message_presentation('user" onclick="bad'),
+            ("SystemBubble", "SYSTEM"),
+        )
 
 
 class FakeProvider(AIProvider):
