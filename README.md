@@ -242,6 +242,10 @@ python -m odin.conversation_eval --checkpoint runs/p9-learning-rate-sweep/trial-
 
 The benchmark reports response presence and expected phrase coverage. Phrase matching is a lexical proxy, not a semantic or factuality grader. The evaluation JSONL is held out and must not be used for training. See [docs/P14_INSTRUCTION_EVALUATION.md](docs/P14_INSTRUCTION_EVALUATION.md) for the full workflow and limitations.
 
+### P15: first instruction-tuning pilot
+
+P15 adds 200 original synthetic instruction conversations, a conservative pilot configuration, and a documented audit/preflight workflow. The seed dataset is `data/p15-instructions.seed.jsonl`; it must be reviewed and audited before training. Run the workflow in [docs/P15_INSTRUCTION_PILOT.md](docs/P15_INSTRUCTION_PILOT.md). The pilot writes a new checkpoint and does not overwrite P9 Trial03. The P14 conversation benchmark and raw-test data remain evaluation-only.
+
 ### Resume training
 
 ```powershell
