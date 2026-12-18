@@ -226,6 +226,22 @@ python -m odin.train --data data/instructions.jsonl --data-format instructions -
 
 To fine-tune from random initialization instead, omit `--init-from`. Instruction fine-tuning is not a substitute for broad pretraining on a sufficiently large, diverse text corpus.
 
+### P14: audit instruction data and evaluate conversation behaviour
+
+Before fine-tuning, audit a reviewed instruction dataset with the same loader used by training:
+
+```powershell
+python -m odin.instruction_audit --data data/instructions.jsonl --tokenizer artifacts/byte-bpe-clean-768.json --context-length 1024 --validation-fraction 0.1 --seed 42 --report runs/instruction-audit.json
+```
+
+Record a held-out baseline and compare it with the instruction-tuned checkpoint using the fixed conversation benchmark:
+
+```powershell
+python -m odin.conversation_eval --checkpoint runs/p9-learning-rate-sweep/trial-03/checkpoint.pt --dataset data/conversation_eval.v1.jsonl --output runs/conversation-baseline.json --device cuda
+```
+
+The benchmark reports response presence and expected phrase coverage. Phrase matching is a lexical proxy, not a semantic or factuality grader. The evaluation JSONL is held out and must not be used for training. See [docs/P14_INSTRUCTION_EVALUATION.md](docs/P14_INSTRUCTION_EVALUATION.md) for the full workflow and limitations.
+
 ### Resume training
 
 ```powershell
